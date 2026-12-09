@@ -167,23 +167,23 @@ export default function ExportModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
     >
-      <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl">
+      <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-4">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#EEF2FF] text-[#4F46E5]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent-text)]">
               <Download className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
               <h2
                 id="export-modal-title"
-                className="text-base font-semibold text-[#0F172A]"
+                className="text-base font-semibold text-[var(--text-primary)]"
               >
                 Export Spoken Audio
               </h2>
-              <p className="text-xs text-[#64748B]">
+              <p className="text-xs text-[var(--text-secondary)]">
                 100% browser-based WAV or WEBM export ({speechChunks.length} sentences)
               </p>
             </div>
@@ -193,7 +193,7 @@ export default function ExportModal({
             onClick={onClose}
             disabled={isExporting}
             aria-label="Close Export Audio dialog"
-            className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A] disabled:opacity-40"
+            className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)] disabled:opacity-40"
           >
             <X className="h-5 w-5" />
           </button>
@@ -203,7 +203,7 @@ export default function ExportModal({
         <div className="vox-scroll flex-1 space-y-4 overflow-y-auto p-5">
           {/* Export Mode Picker: Mode A vs Mode B */}
           <div className="space-y-1.5">
-            <span className="block text-xs font-semibold text-[#0F172A]">
+            <span className="block text-xs font-semibold text-[var(--text-primary)]">
               Export Method
             </span>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -216,15 +216,15 @@ export default function ExportModal({
                 }}
                 className={`rounded-xl border p-3 text-left transition ${
                   exportMode === 'piper'
-                    ? 'border-[#4F46E5] bg-[#EEF2FF]/70 text-[#4F46E5]'
-                    : 'border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAFC]'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)]'
                 }`}
               >
                 <div className="flex items-center gap-1.5 text-xs font-bold">
                   <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   Mode A · Offline WAV (Piper)
                 </div>
-                <div className="mt-0.5 text-[11px] text-[#64748B]">
+                <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
                   Direct WASM synthesis, no screen share prompt
                 </div>
               </button>
@@ -238,15 +238,15 @@ export default function ExportModal({
                 }}
                 className={`rounded-xl border p-3 text-left transition ${
                   exportMode === 'tab'
-                    ? 'border-[#4F46E5] bg-[#EEF2FF]/70 text-[#4F46E5]'
-                    : 'border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAFC]'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)]'
                 }`}
               >
                 <div className="flex items-center gap-1.5 text-xs font-bold">
                   <Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   Mode B · Record OS Voice
                 </div>
-                <div className="mt-0.5 text-[11px] text-[#64748B]">
+                <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
                   Tab Audio capture for native OS/Tamil/Telugu voices
                 </div>
               </button>
@@ -255,7 +255,7 @@ export default function ExportModal({
 
           {/* Format Picker */}
           <div className="space-y-1.5">
-            <span className="block text-xs font-semibold text-[#0F172A]">
+            <span className="block text-xs font-semibold text-[var(--text-primary)]">
               Output Format
             </span>
             <div className="grid grid-cols-2 gap-2.5">
@@ -278,24 +278,24 @@ export default function ExportModal({
                   onClick={() => setFormat(opt.id)}
                   className={`min-h-14 rounded-xl border p-3 text-left transition ${
                     format === opt.id
-                      ? 'border-[#4F46E5] bg-[#EEF2FF]/70 text-[#4F46E5]'
-                      : 'border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAFC]'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)]'
                   }`}
                 >
                   <div className="text-xs font-bold">{opt.label}</div>
-                  <div className="mt-0.5 text-[11px] text-[#64748B]">{opt.desc}</div>
+                  <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">{opt.desc}</div>
                 </button>
               ))}
             </div>
           </div>
 
           {/* Mode Details & Fallback Notice */}
-          <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 text-xs text-[#334155]">
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-3.5 text-xs text-[var(--text-secondary)]">
             {exportMode === 'piper' ? (
               <div className="space-y-1.5">
-                <p className="font-semibold text-[#0F172A]">
+                <p className="font-semibold text-[var(--text-primary)]">
                   Offline Piper WASM Voice:{' '}
-                  <span className="text-[#4F46E5]">
+                  <span className="text-[var(--accent-text)]">
                     {piperResolution.voice
                       ? `${piperResolution.voice.name} (${piperResolution.voice.languageCode})`
                       : 'Unavailable'}
@@ -307,7 +307,7 @@ export default function ExportModal({
                   </p>
                 )}
                 {piperResolution.isFallback && !piperResolution.matchedLocale && (
-                  <p className="text-amber-800">
+                  <p className="text-[var(--text-primary)]">
                     Piper WASM does not publish a model for{' '}
                     <strong>{selectedVoice?.languageCode || detectedLanguageLocale}</strong>, so Mode A falls back to English Piper (<strong>{piperResolution.voice?.name}</strong>). Switch to{' '}
                     <strong>Mode B · Record OS Voice</strong> above to record your native OS voice instead.
@@ -321,7 +321,7 @@ export default function ExportModal({
               </div>
             ) : (
               <div className="space-y-1.5">
-                <p className="font-semibold text-[#0F172A]">
+                <p className="font-semibold text-[var(--text-primary)]">
                   Record OS Voice (Tab Audio Capture)
                 </p>
                 <p>
@@ -334,9 +334,9 @@ export default function ExportModal({
           {exportMode === 'tab' && !tabCaptureSupported && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800"
+              className="flex items-start gap-2 rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-[var(--text-primary)]"
             >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
               <span>
                 Tab audio capture requires a desktop Chromium browser (Chrome or Edge). Use{' '}
                 <strong>Mode A · Offline WAV (Piper)</strong> for direct browser export.
@@ -346,8 +346,8 @@ export default function ExportModal({
 
           {/* Progress State */}
           {isExporting && (
-            <div className="space-y-2 rounded-xl border border-[#C7D2FE] bg-[#EEF2FF]/60 p-3.5">
-              <div className="flex items-center justify-between text-xs font-medium text-[#4F46E5]">
+            <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--accent-soft)] p-3.5">
+              <div className="flex items-center justify-between text-xs font-medium text-[var(--accent-text)]">
                 <span className="inline-flex items-center gap-1.5">
                   {progress.stage === 'recording' ? (
                     <Radio className="h-3.5 w-3.5 animate-pulse" aria-hidden="true" />
@@ -358,9 +358,9 @@ export default function ExportModal({
                 </span>
                 <span className="font-mono">{progress.percent}%</span>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-white">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]">
                 <div
-                  className="h-full rounded-full bg-[#4F46E5] transition-all duration-200"
+                  className="h-full rounded-full bg-[var(--accent-primary)] transition-all duration-200"
                   style={{ width: `${progress.percent}%` }}
                 />
               </div>
@@ -371,7 +371,7 @@ export default function ExportModal({
           {error && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700"
+              className="flex items-start gap-2 rounded-lg border border-red-400/40 bg-red-500/10 p-3 text-xs text-red-700"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{error}</span>
@@ -382,7 +382,7 @@ export default function ExportModal({
           {completedFile && !error && (
             <div
               role="status"
-              className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700"
+              className="flex items-center gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-3 text-xs text-emerald-700"
             >
               <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
@@ -393,12 +393,12 @@ export default function ExportModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5">
+        <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-5 py-3.5">
           {isExporting ? (
             <button
               type="button"
               onClick={handleCancelExport}
-              className="min-h-11 rounded-lg border border-red-200 bg-white px-4 text-sm font-semibold text-red-600 hover:bg-red-50"
+              className="min-h-11 rounded-lg border border-red-400/40 bg-[var(--bg-surface)] px-4 text-sm font-semibold text-red-600 hover:bg-red-500/10"
             >
               Cancel Export
             </button>
@@ -407,7 +407,7 @@ export default function ExportModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-11 rounded-lg border border-[#E2E8F0] bg-white px-4 text-sm font-medium text-[#0F172A] hover:bg-[#F8FAFC]"
+                className="min-h-11 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)]"
               >
                 Close
               </button>
@@ -415,7 +415,7 @@ export default function ExportModal({
                 type="button"
                 onClick={handleStartExport}
                 disabled={!canExport}
-                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#4F46E5] px-4 text-sm font-semibold text-white shadow-xs transition hover:bg-[#4338CA] disabled:opacity-40"
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--accent-primary)] px-4 text-sm font-semibold text-[var(--accent-contrast)] shadow-xs transition hover:bg-[var(--accent-hover)] disabled:opacity-40"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
                 {exportMode === 'piper'

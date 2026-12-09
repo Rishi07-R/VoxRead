@@ -43,7 +43,7 @@ const RULE_ITEMS = [
 function renderDiffSegments(rawText, spokenText, spans, words) {
   if (!spokenText) {
     return (
-      <span className="italic text-[#94A3B8]">
+      <span className="italic text-[var(--text-secondary)]">
         (Structural row skipped during speech)
       </span>
     );
@@ -86,7 +86,7 @@ function renderDiffSegments(rawText, spokenText, spans, words) {
     p.changed ? (
       <mark
         key={p.key}
-        className="rounded bg-[#EEF2FF] px-1 py-0.5 font-semibold text-[#4F46E5]"
+        className="rounded bg-[var(--accent-soft)] px-1 py-0.5 font-semibold text-[var(--accent-text)]"
       >
         {p.text}
       </mark>
@@ -136,12 +136,12 @@ export default function NormalizationPanel({
   return (
     <div className="space-y-3">
       {/* Master Toggle */}
-      <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5">
+      <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3.5 py-2.5">
         <div>
-          <span className="block text-sm font-semibold text-[#0F172A]">
+          <span className="block text-sm font-semibold text-[var(--text-primary)]">
             Smart Speech Normalization
           </span>
-          <span className="block text-xs text-[#64748B]">
+          <span className="block text-xs text-[var(--text-secondary)]">
             Enhances spoken audio while keeping display text intact
           </span>
         </div>
@@ -149,7 +149,7 @@ export default function NormalizationPanel({
           type="checkbox"
           checked={settings.enabled}
           onChange={() => toggleRule('enabled')}
-          className="h-5 w-5 accent-[#4F46E5]"
+          className="h-5 w-5 accent-[var(--accent-primary)]"
           aria-label="Enable Smart Speech Normalization"
         />
       </label>
@@ -163,20 +163,20 @@ export default function NormalizationPanel({
         {RULE_ITEMS.map((rule) => (
           <label
             key={rule.key}
-            className="flex min-h-10 cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[#F8FAFC]"
+            className="flex min-h-10 cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 transition hover:bg-[var(--bg-surface-muted)]"
           >
             <div>
-              <span className="block text-xs font-medium text-[#0F172A]">
+              <span className="block text-xs font-medium text-[var(--text-primary)]">
                 {rule.label}
               </span>
-              <span className="block text-[11px] text-[#64748B]">{rule.hint}</span>
+              <span className="block text-[11px] text-[var(--text-secondary)]">{rule.hint}</span>
             </div>
             <input
               type="checkbox"
               checked={Boolean(settings[rule.key])}
               onChange={() => toggleRule(rule.key)}
               disabled={!settings.enabled}
-              className="h-4 w-4 accent-[#4F46E5]"
+              className="h-4 w-4 accent-[var(--accent-primary)]"
             />
           </label>
         ))}
@@ -184,19 +184,19 @@ export default function NormalizationPanel({
 
       {/* Live Before / After Spoken Diff Preview */}
       {diffData && (
-        <div className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]">
+        <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]">
           <button
             type="button"
             onClick={() => setShowDiffPreview((prev) => !prev)}
             aria-expanded={showDiffPreview}
-            className="flex min-h-10 w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold text-[#0F172A] transition hover:bg-[#F1F5F9]"
+            className="flex min-h-10 w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface)]"
           >
             <span className="inline-flex items-center gap-1.5">
-              <Eye className="h-3.5 w-3.5 text-[#4F46E5]" aria-hidden="true" />
+              <Eye className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
               Preview Spoken Text
             </span>
             <ChevronDown
-              className={`h-3.5 w-3.5 text-[#64748B] transition-transform duration-150 ${
+              className={`h-3.5 w-3.5 text-[var(--text-secondary)] transition-transform duration-150 ${
                 showDiffPreview ? 'rotate-180' : ''
               }`}
               aria-hidden="true"
@@ -204,20 +204,20 @@ export default function NormalizationPanel({
           </button>
 
           {showDiffPreview && (
-            <div className="space-y-2.5 border-t border-[#E2E8F0] bg-white p-3 text-xs">
+            <div className="space-y-2.5 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs">
               <div>
-                <div className="mb-1 text-[10px] font-semibold tracking-wider text-[#64748B] uppercase">
+                <div className="mb-1 text-[10px] font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
                   Before (Displayed Text)
                 </div>
-                <p className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2 font-mono text-[11px] leading-relaxed text-[#334155]">
+                <p className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-2 font-mono text-[11px] leading-relaxed text-[var(--text-primary)]">
                   {diffData.raw}
                 </p>
               </div>
               <div>
-                <div className="mb-1 text-[10px] font-semibold tracking-wider text-[#4F46E5] uppercase">
+                <div className="mb-1 text-[10px] font-semibold tracking-wider text-[var(--accent-text)] uppercase">
                   After (Spoken Audio String)
                 </div>
-                <p className="rounded-lg border border-[#C7D2FE] bg-[#EEF2FF]/35 p-2 text-[11px] leading-relaxed text-[#0F172A]">
+                <p className="rounded-lg border border-[var(--border-subtle)] bg-[var(--accent-soft)] p-2 text-[11px] leading-relaxed text-[var(--text-primary)]">
                   {renderDiffSegments(
                     diffData.raw,
                     diffData.spoken,
@@ -234,9 +234,9 @@ export default function NormalizationPanel({
       <button
         type="button"
         onClick={onOpenDictionary}
-        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] transition hover:bg-[#F8FAFC] active:scale-95"
+        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-muted)] active:scale-95"
       >
-        <BookOpen className="h-4 w-4 text-[#4F46E5]" aria-hidden="true" />
+        <BookOpen className="h-4 w-4 text-[var(--accent-primary)]" aria-hidden="true" />
         Manage Custom Dictionary &amp; Acronyms ({dictionaryCount})
       </button>
     </div>

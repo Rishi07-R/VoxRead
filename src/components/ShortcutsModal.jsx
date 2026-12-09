@@ -28,17 +28,17 @@ export default function ShortcutsModal({ isOpen, onClose }) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="shortcuts-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
     >
-      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-4">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#EEF2FF] text-[#4F46E5]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent-text)]">
               <Keyboard className="h-4 w-4" aria-hidden="true" />
             </div>
             <h2
               id="shortcuts-modal-title"
-              className="text-base font-semibold text-[#0F172A]"
+              className="text-base font-semibold text-[var(--text-primary)]"
             >
               Keyboard Shortcuts
             </h2>
@@ -47,27 +47,27 @@ export default function ShortcutsModal({ isOpen, onClose }) {
             type="button"
             onClick={onClose}
             aria-label="Close Keyboard Shortcuts"
-            className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+            className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <div className="p-5">
-          <ul className="divide-y divide-[#E2E8F0] rounded-xl border border-[#E2E8F0]">
+          <ul className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)]">
             {SHORTCUTS.map((item) => (
               <li
                 key={item.keys}
                 className="flex items-center justify-between gap-4 px-3.5 py-2.5 text-sm"
               >
-                <span className="text-[#0F172A]">{item.description}</span>
-                <kbd className="shrink-0 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-2 py-1 font-mono text-xs font-semibold text-[#0F172A]">
+                <span className="text-[var(--text-primary)]">{item.description}</span>
+                <kbd className="shrink-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-2 py-1 font-mono text-xs font-semibold text-[var(--text-primary)]">
                   {item.keys}
                 </kbd>
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-xs text-[#64748B]">
+          <p className="mt-3 text-xs text-[var(--text-secondary)]">
             Global shortcuts are automatically paused while typing inside text inputs or editors.
           </p>
         </div>

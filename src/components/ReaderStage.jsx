@@ -1,69 +1,24 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { Volume2, MousePointerClick, Play, Plus, Sparkles, Bookmark, ListFilter } from 'lucide-react';
+import {
+  Volume2,
+  MousePointerClick,
+  Play,
+  Plus,
+  Sparkles,
+  Bookmark,
+  ShieldCheck,
+  FilePenLine,
+  History,
+} from 'lucide-react';
+import UploadZone from './UploadZone';
+import { WORKSPACE_THEMES } from '../utils/themeTokens';
 
-export const THEME_STYLES = {
-  light: {
-    id: 'light',
-    label: 'Clean Light',
-    containerBg: '#FFFFFF',
-    textColor: '#0F172A',
-    mutedColor: '#64748B',
-    borderColor: '#E2E8F0',
-    sentenceBg: 'rgba(238, 242, 255, 0.92)',
-    sentenceBorder: '#C7D2FE',
-    accentBorder: '#4F46E5',
-    wordBg: '#4F46E5',
-    wordText: '#FFFFFF',
-    dimOpacity: 'opacity-35',
-  },
-  cream: {
-    id: 'cream',
-    label: 'Warm Cream',
-    containerBg: '#FDF8EE',
-    textColor: '#1E293B',
-    mutedColor: '#64748B',
-    borderColor: '#E8DFCA',
-    sentenceBg: 'rgba(245, 158, 11, 0.14)',
-    sentenceBorder: 'rgba(217, 119, 6, 0.35)',
-    accentBorder: '#B45309',
-    wordBg: '#B45309',
-    wordText: '#FFFFFF',
-    dimOpacity: 'opacity-35',
-  },
-  dark: {
-    id: 'dark',
-    label: 'Dark Slate',
-    containerBg: '#0F172A',
-    textColor: '#F1F5F9',
-    mutedColor: '#94A3B8',
-    borderColor: '#1E293B',
-    sentenceBg: 'rgba(99, 102, 241, 0.22)',
-    sentenceBorder: 'rgba(129, 140, 248, 0.45)',
-    accentBorder: '#818CF8',
-    wordBg: '#6366F1',
-    wordText: '#FFFFFF',
-    dimOpacity: 'opacity-30',
-  },
-  contrast: {
-    id: 'contrast',
-    label: 'High Contrast',
-    containerBg: '#000000',
-    textColor: '#FFE600',
-    mutedColor: '#E5E7EB',
-    borderColor: '#FFE600',
-    sentenceBg: '#1F1F00',
-    sentenceBorder: '#FFE600',
-    accentBorder: '#FFE600',
-    wordBg: '#FFE600',
-    wordText: '#000000',
-    dimOpacity: 'opacity-25',
-  },
-};
+export const THEME_STYLES = WORKSPACE_THEMES;
 
 const LINE_HEIGHT_MAP = {
   normal: '1.6',
-  relaxed: '1.9',
-  extra: '2.25',
+  relaxed: '1.8',
+  extra: '2.2',
 };
 
 function renderBionicWord(wordText, enabled) {
@@ -121,12 +76,17 @@ export default function ReaderStage({
   translationBanner,
   missingVoiceBanner,
   skimMode = 'full',
-  onChangeSkimMode,
   flaggedSentences = [],
   onToggleFlagSentence,
   onPlayFlaggedOnly,
+  onFileParsed,
+  onStartPasteText,
+  latestSavedDoc = null,
+  onResumeSavedSession,
+  onboardingSamples = [],
+  onSelectSample,
 }) {
-  const theme = THEME_STYLES[accessibility.theme] || THEME_STYLES.light;
+  const theme = THEME_STYLES[accessibility.theme] || THEME_STYLES.cream;
   const stageRef = useRef(null);
   const articleRef = useRef(null);
   const activeSentenceRef = useRef(null);
@@ -246,13 +206,92 @@ export default function ReaderStage({
 
   if (!sentences.length) {
     return (
-      <div className="flex min-h-[320px] flex-col items-center justify-center rounded-xl border border-dashed border-[#CBD5E1] bg-white p-8 text-center">
-        <Volume2 className="mb-3 h-8 w-8 text-[#94A3B8]" aria-hidden="true" />
-        <p className="text-base font-semibold text-[#0F172A]">No text to read yet</p>
-        <p className="mt-1 max-w-md text-sm text-[#64748B]">
-          Switch to the Edit Text tab to paste text or drag and drop a TXT, MD, PDF, or DOCX file, or pick a Demo Preset from the header.
-        </p>
-      </div>
+      <section
+        aria-label="Document Workspace Onboarding"
+        className="mx-auto max-w-3xl rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-[var(--text-primary)] shadow-sm transition-colors sm:p-8"
+      >
+        {/* 1. Clean Onboarding Header */}
+        <div className="space-y-3 text-center">
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent-text)]">
+              <Volume2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+              VoxRead Studio
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3 py-1 text-xs font-medium text-[var(--text-secondary)]">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+              100% Local Browser Processing — Files Never Leave Your Device
+            </span>
+          </div>
+
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+            Document Workspace
+          </h1>
+          <p className="mx-auto max-w-xl text-sm leading-relaxed text-[var(--text-secondary)] sm:text-base">
+            Upload a document or paste text to listen, summarize, translate, and study hands-free
+          </p>
+        </div>
+
+        {/* 2. Primary Drag-and-Drop File Dropzone */}
+        <div className="mt-6">
+          <UploadZone onFileParsed={onFileParsed} theme={theme} />
+        </div>
+
+        {/* 3. Secondary Action Bar */}
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={onStartPasteText}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-sm font-semibold text-[var(--accent-contrast)] shadow-xs transition hover:bg-[var(--accent-hover)] active:scale-[0.98]"
+          >
+            <FilePenLine className="h-4 w-4" aria-hidden="true" />
+            <span>Paste or Type Text</span>
+          </button>
+
+          {latestSavedDoc && onResumeSavedSession && (
+            <button
+              type="button"
+              onClick={() => onResumeSavedSession(latestSavedDoc)}
+              className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-4 py-2 text-sm font-medium text-[var(--text-primary)] transition hover:opacity-85 active:scale-[0.98]"
+            >
+              <History
+                className="h-4 w-4 shrink-0 text-[var(--accent-primary)]"
+                aria-hidden="true"
+              />
+              <span className="truncate">
+                Resume Saved Session
+                {latestSavedDoc.title ? `: ${latestSavedDoc.title}` : ''}
+              </span>
+            </button>
+          )}
+        </div>
+
+        {/* 4. Compact Single-Row "Try a Campus Sample" Strip */}
+        {onboardingSamples.length > 0 && (
+          <div className="mt-7 border-t border-[var(--border-subtle)] pt-5">
+            <div className="flex flex-col items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wide text-[var(--text-secondary)] uppercase">
+                <Sparkles
+                  className="h-3.5 w-3.5 text-[var(--accent-primary)]"
+                  aria-hidden="true"
+                />
+                Try a Campus Sample
+              </span>
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:flex-nowrap">
+                {onboardingSamples.map((sample) => (
+                  <button
+                    key={sample.id}
+                    type="button"
+                    onClick={() => onSelectSample?.(sample)}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-text)] active:scale-95"
+                  >
+                    <span>{sample.chipLabel || sample.category}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
     );
   }
 
@@ -262,15 +301,18 @@ export default function ReaderStage({
       : null;
 
   return (
-    <div ref={stageRef} className="relative space-y-3">
+    <div ref={stageRef} className="relative mx-auto w-full max-w-[72ch] space-y-3">
       {/* Interactive Segmented Sentence Scrubber */}
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between text-xs text-[#64748B]">
+        <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
           <span className="inline-flex items-center gap-1.5 font-medium">
-            <MousePointerClick className="h-3.5 w-3.5 text-[#4F46E5]" aria-hidden="true" />
+            <MousePointerClick
+              className="h-3.5 w-3.5 text-[var(--accent-primary)]"
+              aria-hidden="true"
+            />
             Click any word to jump · Select phrase for quick actions
           </span>
-          <span className="font-mono font-medium text-[#0F172A]">
+          <span className="font-mono font-medium text-[var(--text-primary)]">
             {progressPercent}% read
           </span>
         </div>
@@ -282,9 +324,9 @@ export default function ReaderStage({
               style={{
                 left: `clamp(90px, ${hoverScrub.percentX}%, calc(100% - 90px))`,
               }}
-              className="pointer-events-none absolute -top-11 z-20 -translate-x-1/2 whitespace-nowrap rounded-lg border border-[#E2E8F0] bg-[#0F172A] px-2.5 py-1.5 text-[11px] text-white shadow-lg"
+              className="pointer-events-none absolute -top-11 z-20 -translate-x-1/2 whitespace-nowrap rounded-lg border border-[var(--border-subtle)] bg-[var(--text-primary)] px-2.5 py-1.5 text-[11px] text-[var(--bg-surface)] shadow-lg"
             >
-              <span className="font-semibold text-[#A5B4FC]">
+              <span className="font-semibold text-[var(--highlight-word)]">
                 Sentence {hoverScrub.sentenceIdx + 1}:
               </span>{' '}
               <span>{getPreviewSnippet(hoveredSentence.text)}</span>
@@ -335,11 +377,11 @@ export default function ReaderStage({
                 onProgressScrub(Math.max(0, activeSentenceIndex - 1));
               }
             }}
-            className="group relative flex h-3 w-full cursor-pointer items-center overflow-hidden rounded-full bg-[#E2E8F0] transition-all hover:h-3.5"
+            className="group relative flex h-3 w-full cursor-pointer items-center overflow-hidden rounded-full bg-[var(--bg-surface-muted)] transition-all hover:h-3.5"
           >
             {/* Active Progress Fill */}
             <div
-              className="h-full rounded-full bg-[#4F46E5] transition-all duration-200"
+              className="h-full rounded-full bg-[var(--accent-primary)] transition-all duration-200"
               style={{ width: `${progressPercent}%` }}
             />
 
@@ -354,7 +396,7 @@ export default function ReaderStage({
                     key={s.index}
                     className={`h-full flex-1 ${
                       idx < sentences.length - 1
-                        ? 'border-r border-white/55'
+                        ? 'border-r border-[var(--bg-surface)]/60'
                         : ''
                     }`}
                   />
@@ -373,7 +415,7 @@ export default function ReaderStage({
             top: `${selectionPill.top}px`,
             left: `${selectionPill.left}px`,
           }}
-          className="absolute z-30 flex -translate-x-1/2 items-center gap-1 rounded-full border border-slate-700 bg-[#0F172A] p-1 text-xs text-white shadow-xl animate-[fadeSlideIn_0.15s_ease-out]"
+          className="absolute z-30 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-xs text-[var(--text-primary)] shadow-xl animate-[fadeSlideIn_0.15s_ease-out]"
         >
           <button
             type="button"
@@ -383,11 +425,26 @@ export default function ReaderStage({
               window.getSelection?.()?.removeAllRanges();
               onReadSelection?.(snippet);
             }}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[#4F46E5] px-3 py-1 text-xs font-semibold text-white transition hover:bg-[#4338CA] active:scale-95"
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[var(--accent-primary)] px-3 py-1 text-xs font-semibold text-[var(--accent-contrast)] transition hover:bg-[var(--accent-hover)] active:scale-95"
           >
             <Play className="h-3 w-3 fill-current" aria-hidden="true" />
             Read Selection
           </button>
+          {onAskAboutSelection && (
+            <button
+              type="button"
+              onClick={() => {
+                const snippet = selectionPill.text;
+                setSelectionPill(null);
+                window.getSelection?.()?.removeAllRanges();
+                onAskAboutSelection(snippet);
+              }}
+              className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--accent-text)] transition hover:bg-[var(--accent-soft)] active:scale-95"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+              Ask Doubts
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -399,26 +456,11 @@ export default function ReaderStage({
               window.getSelection?.()?.removeAllRanges();
               onAddPronunciation?.(cleanedTerm || selectionPill.text);
             }}
-            className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-slate-100 transition hover:bg-slate-800 active:scale-95"
+            className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)] active:scale-95"
           >
-            <Plus className="h-3.5 w-3.5 text-[#A5B4FC]" aria-hidden="true" />
+            <Plus className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
             Add Pronunciation
           </button>
-          {onAskAboutSelection && (
-            <button
-              type="button"
-              onClick={() => {
-                const snippet = selectionPill.text;
-                setSelectionPill(null);
-                window.getSelection?.()?.removeAllRanges();
-                onAskAboutSelection(snippet);
-              }}
-              className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-amber-200 transition hover:bg-slate-800 active:scale-95"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-              Ask AI About Selection
-            </button>
-          )}
         </div>
       )}
 
@@ -426,7 +468,7 @@ export default function ReaderStage({
       {missingVoiceBanner && (
         <div
           role="status"
-          className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900"
+          className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-[var(--text-primary)]"
         >
           {missingVoiceBanner}
         </div>
@@ -434,8 +476,8 @@ export default function ReaderStage({
 
       {/* Original vs. Translated View Switcher Banner */}
       {translationBanner?.hasTranslation && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C7D2FE] bg-[#EEF2FF]/65 px-3.5 py-2 text-xs">
-          <span className="font-medium text-[#312E81]">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--accent-soft)] px-3.5 py-2 text-xs">
+          <span className="font-medium text-[var(--accent-text)]">
             {translationBanner.isViewingTranslated ? (
               <>
                 Showing <strong>{translationBanner.targetLabel}</strong> translation (from{' '}
@@ -447,14 +489,14 @@ export default function ReaderStage({
               </>
             )}
           </span>
-          <div className="inline-flex rounded-lg border border-[#C7D2FE] bg-white p-0.5">
+          <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
             <button
               type="button"
               onClick={() => translationBanner.onToggleView(false)}
               className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
                 !translationBanner.isViewingTranslated
-                  ? 'bg-[#4F46E5] text-white'
-                  : 'text-[#475569] hover:text-[#0F172A]'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               Original Text
@@ -464,8 +506,8 @@ export default function ReaderStage({
               onClick={() => translationBanner.onToggleView(true)}
               className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
                 translationBanner.isViewingTranslated
-                  ? 'bg-[#4F46E5] text-white'
-                  : 'text-[#475569] hover:text-[#0F172A]'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               {translationBanner.targetLabel} Translation
@@ -474,86 +516,42 @@ export default function ReaderStage({
         </div>
       )}
 
-      {/* Auditory Skim Modes & Listen-and-Flag Bookmarks Bar */}
-      {(onChangeSkimMode || onToggleFlagSentence) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs shadow-2xs">
-          {onChangeSkimMode && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 pr-1 text-[11px] font-semibold text-[#64748B]">
-                <ListFilter className="h-3.5 w-3.5 text-[#4F46E5]" aria-hidden="true" />
-                Skim:
+      {/* Compact Active Skim / Flagged Status Strip (when bookmarks exist or skim filter active) */}
+      {(flaggedSentences.length > 0 || skimMode !== 'full') && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs text-[var(--text-primary)] shadow-2xs">
+          <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+            Sentence {Math.min(sentences.length, activeSentenceIndex + 1)} of {sentences.length}
+            {skimMode !== 'full' && (
+              <span className="ml-2 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-text)]">
+                {skimMode === 'headings'
+                  ? 'Headings Filter'
+                  : skimMode === 'topics'
+                    ? 'Skim Topics Filter'
+                    : 'Flagged Only Filter'}
               </span>
-              {[
-                { id: 'full', label: 'Full Read' },
-                { id: 'headings', label: 'Headings Only' },
-                { id: 'topics', label: 'Topic Sentences' },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={skimMode === opt.id}
-                  onClick={() => onChangeSkimMode(opt.id)}
-                  className={`min-h-8 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                    skimMode === opt.id
-                      ? 'bg-[#4F46E5] text-white shadow-2xs'
-                      : 'border border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] hover:text-[#0F172A]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          )}
+            )}
+          </span>
 
-          {onToggleFlagSentence && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onToggleFlagSentence(activeSentenceIndex)}
-                aria-pressed={flaggedSet.has(activeSentenceIndex)}
-                className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                  flaggedSet.has(activeSentenceIndex)
-                    ? 'border-amber-300 bg-amber-50 text-amber-900'
-                    : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#334155] hover:bg-[#F1F5F9]'
-                }`}
-                title="Flag current sentence for review (Shortcut: B)"
-              >
-                <Bookmark
-                  className={`h-3.5 w-3.5 ${
-                    flaggedSet.has(activeSentenceIndex)
-                      ? 'fill-amber-500 text-amber-600'
-                      : 'text-[#64748B]'
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>
-                  {flaggedSet.has(activeSentenceIndex) ? 'Flagged (B)' : 'Flag Sentence (B)'}
-                </span>
-              </button>
-
-              {onPlayFlaggedOnly && (
-                <button
-                  type="button"
-                  onClick={onPlayFlaggedOnly}
-                  disabled={flaggedSentences.length === 0}
-                  aria-pressed={skimMode === 'flagged'}
-                  className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-40 ${
-                    skimMode === 'flagged'
-                      ? 'bg-amber-600 text-white shadow-2xs'
-                      : 'border border-amber-200 bg-amber-50/70 text-amber-900 hover:bg-amber-100'
-                  }`}
-                >
-                  <Play className="h-3 w-3 fill-current" aria-hidden="true" />
-                  <span>Play Flagged Only ({flaggedSentences.length})</span>
-                </button>
-              )}
-            </div>
+          {onPlayFlaggedOnly && flaggedSentences.length > 0 && (
+            <button
+              type="button"
+              onClick={onPlayFlaggedOnly}
+              aria-pressed={skimMode === 'flagged'}
+              className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                skimMode === 'flagged'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-2xs'
+                  : 'border border-[var(--border-subtle)] bg-[var(--accent-soft)] text-[var(--accent-text)] hover:opacity-85'
+              }`}
+            >
+              <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+              <span>Play Flagged Only ({flaggedSentences.length})</span>
+            </button>
           )}
         </div>
       )}
 
-      {/* Synchronized Reading Viewport + Optional Dyslexia Screen Mask / Reading Ruler */}
-      <div className="relative overflow-hidden rounded-xl">
+      {/* Centered Editorial Reading Paper (max-w-[72ch]) + Optional Dyslexia Screen Mask / Reading Ruler */}
+      <div className="relative overflow-hidden rounded-2xl">
         <article
           ref={articleRef}
           aria-label="Synchronized reading viewport"
@@ -569,14 +567,11 @@ export default function ReaderStage({
             setRulerY(Math.max(36, Math.min(rect.height - 36, relY)));
           }}
           style={{
-            backgroundColor: theme.containerBg,
-            color: theme.textColor,
-            borderColor: theme.borderColor,
             fontSize: `${accessibility.fontSize}px`,
-            lineHeight: LINE_HEIGHT_MAP[accessibility.lineSpacing] || '1.9',
+            lineHeight: LINE_HEIGHT_MAP[accessibility.lineSpacing] || '1.8',
             letterSpacing: accessibility.wideLetterSpacing ? '0.045em' : 'normal',
           }}
-          className="vox-scroll max-h-[66vh] min-h-[380px] overflow-y-auto rounded-xl border p-6 shadow-xs transition-colors duration-150 sm:p-8"
+          className="vox-scroll min-h-[420px] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-[var(--text-primary)] shadow-xs transition-colors duration-150 sm:p-12"
         >
         <div className="space-y-5">
           {paragraphs.map((para) => {
@@ -590,14 +585,9 @@ export default function ReaderStage({
                   shouldDimPara ? theme.dimOpacity : 'opacity-100'
                 } ${
                   para.isTable
-                    ? 'overflow-x-auto rounded-lg border px-3 py-2 font-mono text-[0.88em]'
+                    ? 'overflow-x-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3.5 py-2.5 font-mono text-[0.88em]'
                     : ''
                 }`}
-                style={
-                  para.isTable
-                    ? { borderColor: theme.borderColor }
-                    : undefined
-                }
               >
                 {para.sentenceIndices.map((sIdx) => {
                   const sentence = sentences[sIdx];
@@ -623,13 +613,14 @@ export default function ReaderStage({
                       style={
                         isActiveSentence
                           ? {
-                              backgroundColor: theme.sentenceBg,
-                              boxShadow: `inset 3px 0 0 0 ${theme.accentBorder}, inset 0 0 0 1px ${theme.sentenceBorder}`,
+                              backgroundColor: 'var(--highlight-sentence)',
+                              boxShadow:
+                                'inset 3px 0 0 0 var(--highlight-sentence-border), inset 0 0 0 1px var(--border-subtle)',
                             }
                           : isFlaggedSentence
                             ? {
-                                backgroundColor: 'rgba(251, 191, 36, 0.14)',
-                                boxShadow: 'inset 3px 0 0 0 #D97706',
+                                backgroundColor: 'var(--accent-soft)',
+                                boxShadow: 'inset 3px 0 0 0 var(--accent-primary)',
                               }
                             : undefined
                       }
@@ -638,7 +629,7 @@ export default function ReaderStage({
                         <span
                           aria-label="Flagged sentence"
                           title="Flagged for review"
-                          className="mr-1 inline-flex items-center rounded bg-amber-100 px-1 py-0.2 text-[0.65em] font-bold text-amber-900 align-middle"
+                          className="mr-1 inline-flex items-center rounded bg-[var(--accent-soft)] px-1 text-[0.65em] font-bold text-[var(--accent-text)] align-middle"
                         >
                           ⚑
                         </span>
@@ -671,8 +662,8 @@ export default function ReaderStage({
                             style={
                               isActiveWord
                                 ? {
-                                    backgroundColor: theme.wordBg,
-                                    color: theme.wordText,
+                                    backgroundColor: 'var(--highlight-word)',
+                                    color: 'var(--highlight-word-text)',
                                   }
                                 : undefined
                             }
@@ -698,18 +689,18 @@ export default function ReaderStage({
         <div
           aria-hidden="true"
           data-reading-ruler="true"
-          className="pointer-events-none absolute inset-0 z-10 overflow-hidden rounded-xl"
+          className="pointer-events-none absolute inset-0 z-10 overflow-hidden rounded-2xl"
         >
           <div
-            className="absolute inset-x-0 top-0 bg-slate-900/20 backdrop-blur-[0.5px] transition-[height] duration-75"
+            className="absolute inset-x-0 top-0 bg-black/25 backdrop-blur-[0.5px] transition-[height] duration-75"
             style={{ height: `${Math.max(0, rulerY - 28)}px` }}
           />
           <div
-            className="absolute inset-x-0 border-y-2 border-[#4F46E5]/55 bg-indigo-50/10"
+            className="absolute inset-x-0 border-y-2 border-[var(--accent-primary)] bg-[var(--accent-soft)]/25"
             style={{ top: `${Math.max(0, rulerY - 28)}px`, height: '56px' }}
           />
           <div
-            className="absolute inset-x-0 bottom-0 bg-slate-900/20 backdrop-blur-[0.5px] transition-[top] duration-75"
+            className="absolute inset-x-0 bottom-0 bg-black/25 backdrop-blur-[0.5px] transition-[top] duration-75"
             style={{ top: `${Math.max(56, rulerY + 28)}px` }}
           />
         </div>

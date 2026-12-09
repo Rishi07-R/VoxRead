@@ -34,17 +34,17 @@ function formatDuration(seconds) {
 }
 
 function getStatusBadgeStyle(statusText) {
-  if (!statusText) return 'bg-[#F1F5F9] text-[#475569] border-[#E2E8F0]';
+  if (!statusText) return 'bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] border-[var(--border-subtle)]';
   if (statusText.includes('Tier 1') || statusText.includes('Cached')) {
-    return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    return 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30';
   }
   if (statusText.includes('Downloading') || statusText.includes('Synthesizing')) {
-    return 'bg-amber-50 text-amber-800 border-amber-200';
+    return 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--border-subtle)]';
   }
   if (statusText.includes('failed')) {
-    return 'bg-red-50 text-red-700 border-red-200';
+    return 'bg-red-500/10 text-red-700 border-red-400/40';
   }
-  return 'bg-[#EEF2FF] text-[#4F46E5] border-[#C7D2FE]';
+  return 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--border-subtle)]';
 }
 
 export default function PlaybackControls({
@@ -103,28 +103,28 @@ export default function PlaybackControls({
   return (
     <div className="space-y-4">
       {/* Live Telemetry Grid */}
-      <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3">
+      <div className="grid grid-cols-2 gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-3">
         <div>
-          <p className="text-[11px] font-medium text-[#64748B]">Sentence</p>
-          <p className="font-mono text-sm font-semibold text-[#0F172A]">
+          <p className="text-[11px] font-medium text-[var(--text-secondary)]">Sentence</p>
+          <p className="font-mono text-sm font-semibold text-[var(--text-primary)]">
             {telemetry.currentSentenceNumber} / {telemetry.totalSentences}
           </p>
         </div>
         <div>
-          <p className="text-[11px] font-medium text-[#64748B]">Progress</p>
-          <p className="font-mono text-sm font-semibold text-[#4F46E5]">
+          <p className="text-[11px] font-medium text-[var(--text-secondary)]">Progress</p>
+          <p className="font-mono text-sm font-semibold text-[var(--accent-text)]">
             {telemetry.progressPercent}%
           </p>
         </div>
         <div>
-          <p className="text-[11px] font-medium text-[#64748B]">Word Count</p>
-          <p className="font-mono text-sm font-semibold text-[#0F172A]">
+          <p className="text-[11px] font-medium text-[var(--text-secondary)]">Word Count</p>
+          <p className="font-mono text-sm font-semibold text-[var(--text-primary)]">
             {telemetry.totalWords.toLocaleString()}
           </p>
         </div>
         <div>
-          <p className="text-[11px] font-medium text-[#64748B]">Est. Remaining</p>
-          <p className="font-mono text-sm font-semibold text-[#0F172A]">
+          <p className="text-[11px] font-medium text-[var(--text-secondary)]">Est. Remaining</p>
+          <p className="font-mono text-sm font-semibold text-[var(--text-primary)]">
             {formatDuration(telemetry.estimatedRemainingSeconds)}
           </p>
         </div>
@@ -134,10 +134,10 @@ export default function PlaybackControls({
       {(!isSupported || speechError || modelActionError) && (
         <div
           role="alert"
-          className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800"
+          className="space-y-2 rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-[var(--text-primary)]"
         >
           <div className="flex items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
             <span>
               {!isSupported
                 ? 'Neither Browser Speech Synthesis nor WebAssembly is available in this browser.'
@@ -148,7 +148,7 @@ export default function PlaybackControls({
             <button
               type="button"
               onClick={() => onSwitchToSystemFallback()}
-              className="inline-flex min-h-8 items-center rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+              className="inline-flex min-h-8 items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)]"
             >
               Switch to Browser / OS Voice
             </button>
@@ -172,8 +172,8 @@ export default function PlaybackControls({
             onClick={onTogglePlayPause}
             disabled={!isSupported || !hasText}
             aria-label={isPlaying ? 'Pause speech' : 'Play speech'}
-            className={`inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#4F46E5] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-[#4338CA] active:scale-95 disabled:opacity-40 disabled:active:scale-100 ${
-              isPlaying ? 'ring-4 ring-[#4F46E5]/20 shadow-md' : ''
+            className={`inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-contrast)] shadow-sm transition-all duration-150 hover:bg-[var(--accent-hover)] active:scale-95 disabled:opacity-40 disabled:active:scale-100 ${
+              isPlaying ? 'ring-2 ring-[var(--accent-primary)] shadow-md' : ''
             }`}
           >
             {isGeneratingAudio ? (
@@ -202,7 +202,7 @@ export default function PlaybackControls({
             disabled={!isSupported || (status === 'idle' && telemetry.activeSentenceIndex === 0)}
             aria-label="Stop playback"
             title="Stop (Esc)"
-            className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white px-3 text-[#0F172A] transition hover:bg-[#F8FAFC] active:scale-95 disabled:opacity-40 disabled:active:scale-100"
+            className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-muted)] active:scale-95 disabled:opacity-40 disabled:active:scale-100"
           >
             <Square className="h-4 w-4 fill-current" aria-hidden="true" />
           </button>
@@ -216,9 +216,9 @@ export default function PlaybackControls({
             disabled={!hasText}
             title="Previous Paragraph"
             aria-label="Previous Paragraph"
-            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2 text-xs font-medium text-[#0F172A] transition hover:bg-[#F8FAFC] active:scale-95 disabled:opacity-40"
+            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-muted)] active:scale-95 disabled:opacity-40"
           >
-            <ChevronsLeft className="h-4 w-4 text-[#64748B]" aria-hidden="true" />
+            <ChevronsLeft className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
             <span>Para</span>
           </button>
           <button
@@ -227,9 +227,9 @@ export default function PlaybackControls({
             disabled={!hasText}
             title="Previous Sentence (Left Arrow)"
             aria-label="Previous Sentence"
-            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2 text-xs font-medium text-[#0F172A] transition hover:bg-[#F8FAFC] active:scale-95 disabled:opacity-40"
+            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-muted)] active:scale-95 disabled:opacity-40"
           >
-            <SkipBack className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
+            <SkipBack className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
             <span>Sent</span>
           </button>
           <button
@@ -238,10 +238,10 @@ export default function PlaybackControls({
             disabled={!hasText}
             title="Next Sentence (Right Arrow)"
             aria-label="Next Sentence"
-            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2 text-xs font-medium text-[#0F172A] transition hover:bg-[#F8FAFC] active:scale-95 disabled:opacity-40"
+            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-muted)] active:scale-95 disabled:opacity-40"
           >
             <span>Sent</span>
-            <SkipForward className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
+            <SkipForward className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -249,10 +249,10 @@ export default function PlaybackControls({
             disabled={!hasText}
             title="Next Paragraph"
             aria-label="Next Paragraph"
-            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2 text-xs font-medium text-[#0F172A] transition hover:bg-[#F8FAFC] active:scale-95 disabled:opacity-40"
+            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-muted)] active:scale-95 disabled:opacity-40"
           >
             <span>Para</span>
-            <ChevronsRight className="h-4 w-4 text-[#64748B]" aria-hidden="true" />
+            <ChevronsRight className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -262,9 +262,9 @@ export default function PlaybackControls({
         <div className="flex items-center justify-between gap-2">
           <label
             htmlFor="language-selector"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]"
           >
-            <Globe className="h-3.5 w-3.5 text-[#4F46E5]" aria-hidden="true" />
+            <Globe className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
             Language ({languages.length})
           </label>
           <span
@@ -280,7 +280,7 @@ export default function PlaybackControls({
           id="language-selector"
           value={selectedLanguageCode}
           onChange={(e) => onSelectLanguage(e.target.value)}
-          className="min-h-11 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
+          className="min-h-11 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
         >
           {languages.length === 0 ? (
             <option value="en-US">English (Browser / OS)</option>
@@ -299,14 +299,14 @@ export default function PlaybackControls({
         </select>
 
         {/* Auto-Detection Status Pill & Manual Override Controls */}
-        <div className="space-y-1.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 text-xs">
+        <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-2.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[#0F172A]">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[var(--text-primary)]">
               <input
                 type="checkbox"
                 checked={autoDetectLanguage}
                 onChange={(e) => onToggleAutoDetectLanguage(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[#4F46E5]"
+                className="h-3.5 w-3.5 accent-[var(--accent-primary)]"
               />
               <span>Auto-detect language</span>
             </label>
@@ -315,7 +315,7 @@ export default function PlaybackControls({
               <button
                 type="button"
                 onClick={onAutoMatchVoice}
-                className="inline-flex items-center gap-1 rounded-md bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-semibold text-[#4F46E5] hover:bg-[#E0E7FF]"
+                className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent-text)] hover:opacity-85"
               >
                 <RefreshCw className="h-3 w-3" aria-hidden="true" />
                 Auto-Match Voice
@@ -327,14 +327,12 @@ export default function PlaybackControls({
             <div
               className={`flex items-start gap-1.5 text-[11px] ${
                 detectionInfo.fallbackNotice
-                  ? 'rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-amber-900'
-                  : 'text-[#475569]'
+                  ? 'rounded-lg border border-amber-400/40 bg-amber-500/10 px-2 py-1.5 text-[var(--text-primary)]'
+                  : 'text-[var(--text-secondary)]'
               }`}
             >
               <Sparkles
-                className={`mt-0.5 h-3 w-3 shrink-0 ${
-                  detectionInfo.fallbackNotice ? 'text-amber-600' : 'text-[#4F46E5]'
-                }`}
+                className="mt-0.5 h-3 w-3 shrink-0 text-[var(--accent-primary)]"
                 aria-hidden="true"
               />
               <span>
@@ -353,12 +351,12 @@ export default function PlaybackControls({
           )}
 
           {detectionInfo?.isMixedScript && (
-            <label className="flex cursor-pointer items-center gap-1.5 border-t border-[#E2E8F0] pt-1.5 text-[11px] font-medium text-[#334155]">
+            <label className="flex cursor-pointer items-center gap-1.5 border-t border-[var(--border-subtle)] pt-1.5 text-[11px] font-medium text-[var(--text-primary)]">
               <input
                 type="checkbox"
                 checked={autoSwitchParagraphVoice}
                 onChange={(e) => onToggleAutoSwitchParagraphVoice(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[#4F46E5]"
+                className="h-3.5 w-3.5 accent-[var(--accent-primary)]"
               />
               <span>Auto-switch voice per paragraph language</span>
             </label>
@@ -368,15 +366,15 @@ export default function PlaybackControls({
 
       {/* Translate & Read Aloud Bar */}
       {translationProps && (
-        <div className="space-y-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
+        <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-2.5">
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex items-center gap-1.5">
-              <Languages className="h-3.5 w-3.5 text-[#4F46E5]" aria-hidden="true" />
-              <span className="text-xs font-semibold text-[#0F172A]">
+              <Languages className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
                 Translate &amp; Read
               </span>
             </div>
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#E2E8F0] bg-white px-2 py-0.5 text-[10px] font-medium text-[#475569]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
               Source: <strong>{translationProps.sourceLabel}</strong> ({translationProps.sourceCode})
             </span>
           </div>
@@ -388,7 +386,7 @@ export default function PlaybackControls({
               value={translationProps.targetCode}
               onChange={(e) => translationProps.onChangeTarget(e.target.value)}
               disabled={!hasText || translationProps.isTranslating}
-              className="min-h-10 flex-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#0F172A] focus:border-[#4F46E5] focus:outline-none disabled:opacity-50"
+              className="min-h-10 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none disabled:opacity-50"
             >
               {TRANSLATION_TARGET_LANGUAGES.map((lang) => (
                 <option key={lang.code} value={lang.code}>
@@ -403,7 +401,7 @@ export default function PlaybackControls({
                   type="button"
                   onClick={translationProps.onTranslate}
                   disabled={!hasText || translationProps.isTranslating}
-                  className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#4F46E5] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#4338CA] active:scale-[0.99] disabled:opacity-50"
+                  className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-contrast)] transition hover:bg-[var(--accent-hover)] active:scale-[0.99] disabled:opacity-50"
                 >
                   {translationProps.isTranslating ? (
                     <>
@@ -427,7 +425,7 @@ export default function PlaybackControls({
                     onClick={translationProps.onCancelTranslate}
                     title="Cancel translation"
                     aria-label="Cancel translation"
-                    className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-[#64748B] hover:text-[#0F172A]"
+                    className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -437,20 +435,20 @@ export default function PlaybackControls({
           </div>
 
           {translationProps.hasTranslation && (
-            <div className="flex items-center justify-between gap-2 border-t border-[#E2E8F0] pt-2">
-              <span className="text-[11px] font-medium text-[#475569]">
+            <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+              <span className="text-[11px] font-medium text-[var(--text-secondary)]">
                 {translationProps.isViewingTranslated
                   ? `Showing ${translationProps.targetLabel}`
                   : 'Showing Original Text'}
               </span>
-              <div className="inline-flex rounded-lg border border-[#E2E8F0] bg-white p-0.5 text-[11px] font-medium">
+              <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-[11px] font-medium">
                 <button
                   type="button"
                   onClick={() => translationProps.onToggleView(false)}
                   className={`rounded-md px-2 py-1 transition ${
                     !translationProps.isViewingTranslated
-                      ? 'bg-[#EEF2FF] font-semibold text-[#4F46E5]'
-                      : 'text-[#64748B] hover:text-[#0F172A]'
+                      ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent-text)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   Original
@@ -460,8 +458,8 @@ export default function PlaybackControls({
                   onClick={() => translationProps.onToggleView(true)}
                   className={`rounded-md px-2 py-1 transition ${
                     translationProps.isViewingTranslated
-                      ? 'bg-[#EEF2FF] font-semibold text-[#4F46E5]'
-                      : 'text-[#64748B] hover:text-[#0F172A]'
+                      ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent-text)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   Translated
@@ -471,7 +469,7 @@ export default function PlaybackControls({
           )}
 
           {translationProps.error && (
-            <p className="flex items-start gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-700">
+            <p className="flex items-start gap-1.5 rounded-lg border border-red-400/40 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-700">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>{translationProps.error}</span>
             </p>
@@ -484,7 +482,7 @@ export default function PlaybackControls({
         <div className="flex items-center justify-between">
           <label
             htmlFor="voice-selector"
-            className="text-xs font-semibold text-[#0F172A]"
+            className="text-xs font-semibold text-[var(--text-primary)]"
           >
             Voice ({voicesForSelectedLanguage.length})
           </label>
@@ -492,7 +490,7 @@ export default function PlaybackControls({
             type="button"
             onClick={onPreviewVoice}
             disabled={!selectedVoice || isDownloadingAny}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#EEF2FF] px-2.5 py-1 text-xs font-semibold text-[#4F46E5] transition hover:bg-[#E0E7FF] disabled:opacity-40"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-text)] transition hover:opacity-85 disabled:opacity-40"
           >
             <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
             {isPreviewing ? 'Speaking...' : 'Preview Voice'}
@@ -504,7 +502,7 @@ export default function PlaybackControls({
           value={selectedVoiceId}
           onChange={(e) => onSelectVoice(e.target.value)}
           disabled={voicesForSelectedLanguage.length === 0}
-          className="min-h-11 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] focus:border-[#4F46E5] focus:outline-none disabled:opacity-50"
+          className="min-h-11 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none disabled:opacity-50"
         >
           {voicesForSelectedLanguage.length === 0 ? (
             <option value="">Browser Default Speech Fallback</option>
@@ -525,10 +523,10 @@ export default function PlaybackControls({
 
         {/* Tier 2 Piper Download / Cache Card or Tier 1 Info */}
         {isPiperVoice ? (
-          <div className="space-y-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 text-xs">
+          <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-2.5 text-xs">
             {isDownloadingThisVoice ? (
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 font-medium text-[#4F46E5]">
+                <div className="flex items-center justify-between gap-2 font-medium text-[var(--accent-text)]">
                   <span className="truncate">{downloadProgress.file}</span>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <span className="font-mono">{downloadProgress.percent}%</span>
@@ -536,22 +534,22 @@ export default function PlaybackControls({
                       type="button"
                       onClick={onCancelDownload}
                       aria-label="Cancel voice download"
-                      className="inline-flex h-5 w-5 items-center justify-center rounded bg-white text-[#64748B] hover:text-red-600"
+                      className="inline-flex h-5 w-5 items-center justify-center rounded bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-red-600"
                     >
                       <X className="h-3 w-3" />
                     </button>
                   </div>
                 </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-subtle)]">
                   <div
-                    className="h-full rounded-full bg-[#4F46E5] transition-all duration-150"
+                    className="h-full rounded-full bg-[var(--accent-primary)] transition-all duration-150"
                     style={{ width: `${downloadProgress.percent}%` }}
                   />
                 </div>
               </div>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-[#334155]">
+                <div className="flex items-center gap-1.5 text-[var(--text-primary)]">
                   {selectedVoice.isCached ? (
                     <>
                       <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
@@ -559,7 +557,7 @@ export default function PlaybackControls({
                     </>
                   ) : (
                     <>
-                      <Download className="h-3.5 w-3.5 text-[#4F46E5]" aria-hidden="true" />
+                      <Download className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
                       <span>
                         Not downloaded (~{formatBytes(selectedVoice.estimatedBytes)})
                       </span>
@@ -573,7 +571,7 @@ export default function PlaybackControls({
                       type="button"
                       disabled={isDownloadingAny}
                       onClick={() => onDownloadSelectedModel(selectedVoice)}
-                      className="rounded-md bg-[#4F46E5] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#4338CA] disabled:opacity-40"
+                      className="rounded-md bg-[var(--accent-primary)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)] disabled:opacity-40"
                     >
                       Download Voice
                     </button>
@@ -581,9 +579,9 @@ export default function PlaybackControls({
                   <button
                     type="button"
                     onClick={onOpenModelManager}
-                    className="inline-flex items-center gap-1 rounded-md border border-[#E2E8F0] bg-white px-2 py-1 text-[11px] font-semibold text-[#0F172A] hover:bg-[#F1F5F9]"
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)]"
                   >
-                    <Cpu className="h-3 w-3 text-[#4F46E5]" aria-hidden="true" />
+                    <Cpu className="h-3 w-3 text-[var(--accent-primary)]" aria-hidden="true" />
                     Storage
                   </button>
                 </div>
@@ -591,14 +589,14 @@ export default function PlaybackControls({
             )}
           </div>
         ) : (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2 text-[11px] text-[#475569]">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-2.5 py-2 text-[11px] text-[var(--text-secondary)]">
             <span className="truncate">
               Instant Browser / OS voice (0 MB downloaded)
             </span>
             <button
               type="button"
               onClick={onOpenModelManager}
-              className="shrink-0 font-semibold text-[#4F46E5] hover:underline"
+              className="shrink-0 font-semibold text-[var(--accent-text)] hover:underline"
             >
               Piper Voices
             </button>
@@ -609,10 +607,10 @@ export default function PlaybackControls({
       {/* Speed Slider */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-xs">
-          <label htmlFor="speed-slider" className="font-semibold text-[#0F172A]">
+          <label htmlFor="speed-slider" className="font-semibold text-[var(--text-primary)]">
             Reading Speed
           </label>
-          <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-mono font-semibold text-[#4F46E5]">
+          <span className="rounded bg-[var(--bg-surface-muted)] px-1.5 py-0.5 font-mono font-semibold text-[var(--accent-text)]">
             {rate.toFixed(1)}x
           </span>
         </div>
@@ -626,7 +624,7 @@ export default function PlaybackControls({
           onChange={(e) => onRateChange(parseFloat(e.target.value))}
           className="vox-slider w-full"
         />
-        <div className="flex justify-between text-[10px] text-[#64748B]">
+        <div className="flex justify-between text-[10px] text-[var(--text-secondary)]">
           <span>0.5x Slow</span>
           <span>1.0x Normal</span>
           <span>2.5x Fast</span>
@@ -636,10 +634,10 @@ export default function PlaybackControls({
       {/* Pitch Slider */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-xs">
-          <label htmlFor="pitch-slider" className="font-semibold text-[#0F172A]">
+          <label htmlFor="pitch-slider" className="font-semibold text-[var(--text-primary)]">
             Voice Pitch
           </label>
-          <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-mono font-semibold text-[#0F172A]">
+          <span className="rounded bg-[var(--bg-surface-muted)] px-1.5 py-0.5 font-mono font-semibold text-[var(--text-primary)]">
             {pitch.toFixed(1)}
           </span>
         </div>
@@ -657,7 +655,7 @@ export default function PlaybackControls({
 
       {/* Inter-Sentence Delay */}
       <div className="space-y-1.5">
-        <span className="block text-xs font-semibold text-[#0F172A]">
+        <span className="block text-xs font-semibold text-[var(--text-primary)]">
           Pause Between Sentences
         </span>
         <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Inter-sentence pause delay">
@@ -671,8 +669,8 @@ export default function PlaybackControls({
                 aria-pressed={active}
                 className={`min-h-11 rounded-lg border text-xs font-medium transition ${
                   active
-                    ? 'border-[#4F46E5] bg-[#EEF2FF] text-[#4F46E5]'
-                    : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {ms === 0 ? '0 ms' : `${ms} ms`}

@@ -16,30 +16,30 @@ function AccordionSection({ title, icon: Icon, defaultOpen = true, badge, childr
   const [open, setOpen] = useState(defaultOpen);
 
   return (
-    <section className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-xs">
+    <section className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs">
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
-        className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition hover:bg-[#F8FAFC]"
+        className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition hover:bg-[var(--bg-surface-muted)]"
       >
         <div className="flex min-w-0 items-center gap-2">
-          <Icon className="h-4 w-4 shrink-0 text-[#4F46E5]" aria-hidden="true" />
-          <span className="truncate text-sm font-semibold text-[#0F172A]">{title}</span>
+          <Icon className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
+          <span className="truncate text-sm font-semibold text-[var(--text-primary)]">{title}</span>
           {badge && (
-            <span className="shrink-0 rounded-full bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-medium text-[#4F46E5]">
+            <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-text)]">
               {badge}
             </span>
           )}
         </div>
         <ChevronDown
-          className={`h-4 w-4 shrink-0 text-[#64748B] transition-transform duration-200 ${
+          className={`h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform duration-200 ${
             open ? 'rotate-180' : ''
           }`}
           aria-hidden="true"
         />
       </button>
-      {open && <div className="border-t border-[#E2E8F0] p-4">{children}</div>}
+      {open && <div className="border-t border-[var(--border-subtle)] p-4">{children}</div>}
     </section>
   );
 }
@@ -118,7 +118,7 @@ export default function ControlDock({
       <AccordionSection
         title="Accessibility & Visual Comfort"
         icon={Accessibility}
-        defaultOpen={false}
+        defaultOpen
         badge={accessibilityBadge}
       >
         <AccessibilityPanel
@@ -139,9 +139,9 @@ export default function ControlDock({
             type="button"
             onClick={onSaveToLibrary}
             disabled={!hasText}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2 text-sm font-semibold text-[#0F172A] transition hover:bg-[#F1F5F9] active:scale-95 disabled:opacity-40"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3.5 py-2 text-sm font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent-primary)] active:scale-95 disabled:opacity-40"
           >
-            <BookmarkPlus className="h-4 w-4 text-[#4F46E5]" aria-hidden="true" />
+            <BookmarkPlus className="h-4 w-4 text-[var(--accent-primary)]" aria-hidden="true" />
             <span>{justSaved ? 'Saved!' : 'Save'}</span>
           </button>
 
@@ -149,9 +149,9 @@ export default function ControlDock({
             type="button"
             onClick={onOpenExport}
             disabled={!hasText}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2 text-sm font-semibold text-[#0F172A] transition hover:bg-[#F1F5F9] active:scale-95 disabled:opacity-40"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3.5 py-2 text-sm font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent-primary)] active:scale-95 disabled:opacity-40"
           >
-            <Download className="h-4 w-4 text-[#4F46E5]" aria-hidden="true" />
+            <Download className="h-4 w-4 text-[var(--accent-primary)]" aria-hidden="true" />
             <span>Export Audio</span>
           </button>
         </div>

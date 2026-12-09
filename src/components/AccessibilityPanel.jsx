@@ -2,10 +2,10 @@ import React from 'react';
 import { Eye, Focus, Highlighter } from 'lucide-react';
 
 const THEMES = [
-  { id: 'light', label: 'Clean Light', swatchBg: '#FFFFFF', swatchText: '#0F172A' },
-  { id: 'cream', label: 'Warm Cream', swatchBg: '#FDF8EE', swatchText: '#1E293B' },
-  { id: 'dark', label: 'Dark Slate', swatchBg: '#0F172A', swatchText: '#F1F5F9' },
-  { id: 'contrast', label: 'High Contrast', swatchBg: '#000000', swatchText: '#FFE600' },
+  { id: 'cream', label: 'Warm Paper', swatchBg: '#FBF8F3', swatchText: '#B45309' },
+  { id: 'light', label: 'Clean Light', swatchBg: '#FFFFFF', swatchText: '#2563EB' },
+  { id: 'dark', label: 'Dark Slate', swatchBg: '#0F172A', swatchText: '#F59E0B' },
+  { id: 'contrast', label: 'High Contrast', swatchBg: '#000000', swatchText: '#FFFF00' },
 ];
 
 const LINE_SPACING_OPTIONS = [
@@ -26,7 +26,7 @@ export default function AccessibilityPanel({ accessibility, onChange }) {
     <div className="space-y-4">
       {/* Reading Themes */}
       <div className="space-y-1.5">
-        <span className="block text-xs font-semibold text-[#0F172A]">
+        <span className="block text-xs font-semibold text-[var(--text-primary)]">
           Reading Theme
         </span>
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Reading theme">
@@ -41,13 +41,13 @@ export default function AccessibilityPanel({ accessibility, onChange }) {
                 onClick={() => updateField('theme', theme.id)}
                 className={`flex min-h-11 items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition ${
                   active
-                    ? 'border-[#4F46E5] bg-[#EEF2FF] text-[#4F46E5]'
-                    : 'border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAFC]'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)]'
                 }`}
               >
                 <span
                   aria-hidden="true"
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[#CBD5E1] text-[10px] font-bold"
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--border-subtle)] text-[10px] font-bold"
                   style={{
                     backgroundColor: theme.swatchBg,
                     color: theme.swatchText,
@@ -65,10 +65,10 @@ export default function AccessibilityPanel({ accessibility, onChange }) {
       {/* Font Size Slider */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-xs">
-          <label htmlFor="font-size-slider" className="font-semibold text-[#0F172A]">
+          <label htmlFor="font-size-slider" className="font-semibold text-[var(--text-primary)]">
             Font Size
           </label>
-          <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-mono font-semibold text-[#0F172A]">
+          <span className="rounded bg-[var(--bg-surface-muted)] px-1.5 py-0.5 font-mono font-semibold text-[var(--text-primary)]">
             {accessibility.fontSize}px
           </span>
         </div>
@@ -86,7 +86,7 @@ export default function AccessibilityPanel({ accessibility, onChange }) {
 
       {/* Line Spacing */}
       <div className="space-y-1.5">
-        <span className="block text-xs font-semibold text-[#0F172A]">
+        <span className="block text-xs font-semibold text-[var(--text-primary)]">
           Line Spacing
         </span>
         <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Line spacing">
@@ -100,8 +100,8 @@ export default function AccessibilityPanel({ accessibility, onChange }) {
                 onClick={() => updateField('lineSpacing', opt.id)}
                 className={`min-h-11 rounded-lg border px-2 text-xs font-medium transition ${
                   active
-                    ? 'border-[#4F46E5] bg-[#EEF2FF] text-[#4F46E5]'
-                    : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {opt.label}
@@ -113,12 +113,12 @@ export default function AccessibilityPanel({ accessibility, onChange }) {
 
       {/* Toggles: Letter Spacing, Bionic Reading, Focus Mode */}
       <div className="space-y-1.5 pt-1">
-        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 transition hover:bg-[#F8FAFC]">
+        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 transition hover:bg-[var(--bg-surface-muted)]">
           <div>
-            <span className="block text-xs font-semibold text-[#0F172A]">
+            <span className="block text-xs font-semibold text-[var(--text-primary)]">
               Wide Letter Spacing
             </span>
-            <span className="block text-[11px] text-[#64748B]">
+            <span className="block text-[11px] text-[var(--text-secondary)]">
               Improves character separation for dyslexia
             </span>
           </div>
@@ -128,18 +128,18 @@ export default function AccessibilityPanel({ accessibility, onChange }) {
             onChange={() =>
               updateField('wideLetterSpacing', !accessibility.wideLetterSpacing)
             }
-            className="h-4 w-4 accent-[#4F46E5]"
+            className="h-4 w-4 accent-[var(--accent-primary)]"
           />
         </label>
 
-        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 transition hover:bg-[#F8FAFC]">
+        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 transition hover:bg-[var(--bg-surface-muted)]">
           <div className="flex items-start gap-2">
-            <Eye className="mt-0.5 h-4 w-4 shrink-0 text-[#4F46E5]" aria-hidden="true" />
+            <Eye className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
             <div>
-              <span className="block text-xs font-semibold text-[#0F172A]">
+              <span className="block text-xs font-semibold text-[var(--text-primary)]">
                 Bionic Reading Mode
               </span>
-              <span className="block text-[11px] text-[#64748B]">
+              <span className="block text-[11px] text-[var(--text-secondary)]">
                 Bolds word prefixes to guide visual fixation
               </span>
             </div>
@@ -148,18 +148,18 @@ export default function AccessibilityPanel({ accessibility, onChange }) {
             type="checkbox"
             checked={accessibility.bionicReading}
             onChange={() => updateField('bionicReading', !accessibility.bionicReading)}
-            className="h-4 w-4 accent-[#4F46E5]"
+            className="h-4 w-4 accent-[var(--accent-primary)]"
           />
         </label>
 
-        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 transition hover:bg-[#F8FAFC]">
+        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 transition hover:bg-[var(--bg-surface-muted)]">
           <div className="flex items-start gap-2">
-            <Focus className="mt-0.5 h-4 w-4 shrink-0 text-[#4F46E5]" aria-hidden="true" />
+            <Focus className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
             <div>
-              <span className="block text-xs font-semibold text-[#0F172A]">
+              <span className="block text-xs font-semibold text-[var(--text-primary)]">
                 Reading Focus Mode
               </span>
-              <span className="block text-[11px] text-[#64748B]">
+              <span className="block text-[11px] text-[var(--text-secondary)]">
                 Highlights active sentence, dims surroundings
               </span>
             </div>
@@ -168,18 +168,18 @@ export default function AccessibilityPanel({ accessibility, onChange }) {
             type="checkbox"
             checked={accessibility.focusMode}
             onChange={() => updateField('focusMode', !accessibility.focusMode)}
-            className="h-4 w-4 accent-[#4F46E5]"
+            className="h-4 w-4 accent-[var(--accent-primary)]"
           />
         </label>
 
-        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 transition hover:bg-[#F8FAFC]">
+        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 transition hover:bg-[var(--bg-surface-muted)]">
           <div className="flex items-start gap-2">
-            <Highlighter className="mt-0.5 h-4 w-4 shrink-0 text-[#4F46E5]" aria-hidden="true" />
+            <Highlighter className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
             <div>
-              <span className="block text-xs font-semibold text-[#0F172A]">
+              <span className="block text-xs font-semibold text-[var(--text-primary)]">
                 Dyslexia Reading Ruler
               </span>
-              <span className="block text-[11px] text-[#64748B]">
+              <span className="block text-[11px] text-[var(--text-secondary)]">
                 Screen mask guide band tracking active line
               </span>
             </div>
@@ -188,7 +188,7 @@ export default function AccessibilityPanel({ accessibility, onChange }) {
             type="checkbox"
             checked={Boolean(accessibility.readingRuler)}
             onChange={() => updateField('readingRuler', !accessibility.readingRuler)}
-            className="h-4 w-4 accent-[#4F46E5]"
+            className="h-4 w-4 accent-[var(--accent-primary)]"
           />
         </label>
       </div>

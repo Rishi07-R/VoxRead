@@ -129,7 +129,7 @@ export default function AudioWaveform({
   return (
     <div
       aria-label={`Audio waveform visualizer (${statusText})`}
-      className="flex h-11 items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5"
+      className="flex h-11 items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3.5"
     >
       <div className="flex h-6 flex-1 items-center justify-between gap-[3px]" aria-hidden="true">
         {Array.from({ length: BAR_COUNT }).map((_, idx) => (
@@ -139,11 +139,11 @@ export default function AudioWaveform({
               barRefs.current[idx] = el;
             }}
             style={{ height: '16%' }}
-            className="w-1 rounded-full bg-[#4F46E5] transition-[opacity] duration-150"
+            className="w-1 rounded-full bg-[var(--accent-primary)] transition-[opacity] duration-150"
           />
         ))}
       </div>
-      <span className="shrink-0 text-[11px] font-medium text-[#64748B]">
+      <span className="shrink-0 text-[11px] font-medium text-[var(--text-secondary)]">
         {statusText}
       </span>
     </div>

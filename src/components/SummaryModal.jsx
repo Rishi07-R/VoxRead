@@ -259,23 +259,23 @@ export default function SummaryModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="summary-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
     >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl">
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-4">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#EEF2FF] text-[#4F46E5]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent-text)]">
               <Sparkles className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
               <h2
                 id="summary-modal-title"
-                className="text-base font-semibold text-[#0F172A]"
+                className="text-base font-semibold text-[var(--text-primary)]"
               >
                 Document Summary &amp; Revision Notes
               </h2>
-              <p className="max-w-[360px] truncate text-xs text-[#64748B]">
+              <p className="max-w-[360px] truncate text-xs text-[var(--text-secondary)]">
                 {documentTitle || 'Current Document'}
               </p>
             </div>
@@ -287,14 +287,14 @@ export default function SummaryModal({
               onClose();
             }}
             aria-label="Close summary dialog"
-            className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+            className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Mode Selector Pills + Summary Target Language Dropdown */}
-        <div className="space-y-2.5 border-b border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3">
+        <div className="space-y-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-5 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1.5">
               {SUMMARY_MODES.map((m) => (
@@ -304,8 +304,8 @@ export default function SummaryModal({
                   onClick={() => setMode(m.id)}
                   className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                     mode === m.id
-                      ? 'bg-[#4F46E5] text-white shadow-xs'
-                      : 'border border-[#E2E8F0] bg-white text-[#475569] hover:text-[#0F172A]'
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-xs'
+                      : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   {m.label}
@@ -315,7 +315,7 @@ export default function SummaryModal({
 
             {/* Target Summary Language Dropdown */}
             <div className="flex items-center gap-1.5">
-              <Languages className="h-3.5 w-3.5 text-[#4F46E5]" aria-hidden="true" />
+              <Languages className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
               <select
                 id="summary-language-selector"
                 aria-label="Summary language"
@@ -325,7 +325,7 @@ export default function SummaryModal({
                   setTargetLanguage(e.target.value);
                 }}
                 disabled={isGenerating}
-                className="min-h-9 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1 text-xs font-semibold text-[#0F172A] focus:border-[#4F46E5] focus:outline-none disabled:opacity-50"
+                className="min-h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none disabled:opacity-50"
               >
                 {SUMMARY_LANGUAGE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -342,21 +342,21 @@ export default function SummaryModal({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               {originalSummary && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#E2E8F0] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#475569]">
-                  <FileText className="h-3 w-3 text-[#4F46E5]" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                  <FileText className="h-3 w-3 text-[var(--accent-primary)]" aria-hidden="true" />
                   {originalSummary.engineLabel}
                 </span>
               )}
               {resolvedVoiceInfo?.voice && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#C7D2FE] bg-[#EEF2FF]/70 px-2.5 py-0.5 text-[11px] font-medium text-[#312E81]">
-                  <Volume2 className="h-3 w-3 text-[#4F46E5]" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-text)]">
+                  <Volume2 className="h-3 w-3 text-[var(--accent-primary)]" aria-hidden="true" />
                   Voice: {resolvedVoiceInfo.voice.name} ({effectiveSummaryLocale})
                 </span>
               )}
             </div>
 
             {translatedSummary && (
-              <div className="inline-flex rounded-lg border border-[#C7D2FE] bg-white p-0.5 text-[11px] font-semibold">
+              <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-[11px] font-semibold">
                 <button
                   type="button"
                   onClick={() => {
@@ -365,8 +365,8 @@ export default function SummaryModal({
                   }}
                   className={`rounded-md px-2 py-0.5 transition ${
                     !isViewingTranslated
-                      ? 'bg-[#4F46E5] text-white'
-                      : 'text-[#475569] hover:text-[#0F172A]'
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   Original Summary
@@ -379,8 +379,8 @@ export default function SummaryModal({
                   }}
                   className={`rounded-md px-2 py-0.5 transition ${
                     isViewingTranslated
-                      ? 'bg-[#4F46E5] text-white'
-                      : 'text-[#475569] hover:text-[#0F172A]'
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   Translated Summary
@@ -393,8 +393,8 @@ export default function SummaryModal({
         {/* Summary Viewport with Synchronized Sentence/Word Highlighting */}
         <div className="vox-scroll flex-1 overflow-y-auto p-5">
           {isGenerating || isTranslating ? (
-            <div className="flex min-h-[200px] flex-col items-center justify-center gap-2 text-sm text-[#64748B]">
-              <Loader2 className="h-6 w-6 animate-spin text-[#4F46E5]" aria-hidden="true" />
+            <div className="flex min-h-[200px] flex-col items-center justify-center gap-2 text-sm text-[var(--text-secondary)]">
+              <Loader2 className="h-6 w-6 animate-spin text-[var(--accent-primary)]" aria-hidden="true" />
               <span>
                 {isTranslating
                   ? 'Translating summary into target language...'
@@ -402,14 +402,14 @@ export default function SummaryModal({
               </span>
             </div>
           ) : error ? (
-            <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+            <div className="rounded-xl border border-red-400/40 bg-red-500/10 p-4 text-sm text-red-700">
               {error}
             </div>
           ) : (
             <div className="space-y-3">
               {translationError && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+                <div className="flex items-start gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-[var(--text-primary)]">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
                   <span>{translationError} Showing original summary instead.</span>
                 </div>
               )}
@@ -417,7 +417,7 @@ export default function SummaryModal({
               {summaryDoc.paragraphs.length > 0 ? (
                 <div
                   aria-label="Generated summary content"
-                  className="space-y-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/60 p-4 text-[15px] leading-relaxed text-[#0F172A]"
+                  className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-4 text-[15px] leading-relaxed text-[var(--text-primary)]"
                 >
                   {summaryDoc.paragraphs.map((para) => (
                     <div key={para.index} className="space-y-1.5">
@@ -429,7 +429,9 @@ export default function SummaryModal({
                           <div
                             key={sIdx}
                             className={`rounded-lg px-2.5 py-1.5 transition-colors ${
-                              isActiveSent ? 'bg-[#EEF2FF] ring-1 ring-[#C7D2FE]' : ''
+                              isActiveSent
+                                ? 'border-l-2 border-[var(--highlight-sentence-border)] bg-[var(--highlight-sentence)]'
+                                : ''
                             }`}
                           >
                             {sentence.tokens.map((tok, tIdx) => {
@@ -443,7 +445,7 @@ export default function SummaryModal({
                                   key={tIdx}
                                   className={
                                     isActiveW
-                                      ? 'rounded bg-[#4F46E5] px-1 py-0.5 font-semibold text-white'
+                                      ? 'rounded bg-[var(--highlight-word)] px-1 py-0.5 font-semibold text-[var(--highlight-word-text)]'
                                       : ''
                                   }
                                 >
@@ -458,23 +460,23 @@ export default function SummaryModal({
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-[#64748B]">No summary generated.</p>
+                <p className="text-sm text-[var(--text-secondary)]">No summary generated.</p>
               )}
             </div>
           )}
         </div>
 
         {/* Footer Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-5 py-3.5">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleToggleSpeakSummary}
               disabled={isGenerating || isTranslating || !displayedSummaryText.trim()}
-              className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white shadow-xs transition active:scale-[0.98] disabled:opacity-40 ${
+              className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold shadow-xs transition active:scale-[0.98] disabled:opacity-40 ${
                 isSpeaking
-                  ? 'bg-red-600 hover:bg-red-700'
-                  : 'bg-[#4F46E5] hover:bg-[#4338CA]'
+                  ? 'bg-red-600 text-white hover:bg-red-700'
+                  : 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)]'
               }`}
             >
               {isSpeaking ? (
@@ -494,7 +496,7 @@ export default function SummaryModal({
               type="button"
               onClick={handleCopy}
               disabled={!displayedSummaryText.trim()}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-40"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)] disabled:opacity-40"
             >
               {copied ? (
                 <>
@@ -503,7 +505,7 @@ export default function SummaryModal({
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
+                  <Copy className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
                   Copy
                 </>
               )}
@@ -518,9 +520,9 @@ export default function SummaryModal({
                   onClose();
                 }}
                 disabled={!displayedSummaryText.trim()}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-40"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)] disabled:opacity-40"
               >
-                <BookOpenText className="h-3.5 w-3.5 text-[#4F46E5]" aria-hidden="true" />
+                <BookOpenText className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
                 Open in Main Reader
               </button>
             )}
@@ -532,7 +534,7 @@ export default function SummaryModal({
               stopPlaybackCleanly();
               onClose();
             }}
-            className="min-h-11 rounded-xl border border-[#E2E8F0] bg-white px-4 text-sm font-medium text-[#475569] hover:text-[#0F172A]"
+            className="min-h-11 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             Close
           </button>

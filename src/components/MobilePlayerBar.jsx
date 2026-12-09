@@ -26,7 +26,7 @@ export default function MobilePlayerBar({
     <div
       role="region"
       aria-label="Mobile quick playback bar"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E2E8F0] bg-white/95 px-3 py-2 shadow-lg backdrop-blur-md md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 px-3 py-2 shadow-lg backdrop-blur-md md:hidden"
     >
       <div className="mx-auto flex max-w-lg items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
@@ -35,7 +35,7 @@ export default function MobilePlayerBar({
             onClick={onPrevSentence}
             disabled={!hasText}
             aria-label="Previous sentence"
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#0F172A] active:scale-95 disabled:opacity-40"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] active:scale-95 disabled:opacity-40"
           >
             <SkipBack className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -45,8 +45,8 @@ export default function MobilePlayerBar({
             onClick={onTogglePlayPause}
             disabled={!hasText}
             aria-label={isPlaying ? 'Pause speech' : 'Play speech'}
-            className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-[#4F46E5] px-4 text-xs font-semibold text-white shadow-xs active:scale-95 disabled:opacity-40 ${
-              isPlaying ? 'ring-2 ring-[#4F46E5]/30' : ''
+            className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-4 text-xs font-semibold text-[var(--accent-contrast)] shadow-xs active:scale-95 disabled:opacity-40 ${
+              isPlaying ? 'ring-2 ring-[var(--accent-primary)]' : ''
             }`}
           >
             {isPlaying ? (
@@ -67,7 +67,7 @@ export default function MobilePlayerBar({
             onClick={onNextSentence}
             disabled={!hasText}
             aria-label="Next sentence"
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#0F172A] active:scale-95 disabled:opacity-40"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] active:scale-95 disabled:opacity-40"
           >
             <SkipForward className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -78,7 +78,7 @@ export default function MobilePlayerBar({
             type="button"
             onClick={handleCycleSpeed}
             aria-label={`Change reading speed, currently ${rate.toFixed(1)}x`}
-            className="min-h-11 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 font-mono text-xs font-semibold text-[#4F46E5] active:scale-95"
+            className="min-h-11 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-2.5 font-mono text-xs font-semibold text-[var(--accent-text)] active:scale-95"
           >
             {rate.toFixed(1)}x
           </button>
@@ -87,9 +87,9 @@ export default function MobilePlayerBar({
             type="button"
             onClick={onJumpToControls}
             aria-label="Open full voice and accessibility settings"
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3 text-xs font-semibold text-[#0F172A] active:scale-95"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] active:scale-95"
           >
-            <Sliders className="h-3.5 w-3.5 text-[#4F46E5]" aria-hidden="true" />
+            <Sliders className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
             <span>Controls</span>
           </button>
         </div>

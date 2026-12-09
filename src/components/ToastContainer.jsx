@@ -22,14 +22,14 @@ export default function ToastContainer({ toasts, onDismiss }) {
           toast.variant === 'success'
             ? 'text-emerald-600'
             : toast.variant === 'ai'
-              ? 'text-[#4F46E5]'
-              : 'text-[#64748B]';
+              ? 'text-[var(--accent-primary)]'
+              : 'text-[var(--text-secondary)]';
 
         return (
           <div
             key={toast.id}
             role="status"
-            className="pointer-events-auto flex items-start gap-2.5 rounded-xl border border-[#E2E8F0] bg-white/95 px-3.5 py-2.5 text-xs text-[#0F172A] shadow-lg backdrop-blur-sm transition-all duration-200 animate-[fadeSlideIn_0.2s_ease-out]"
+            className="pointer-events-auto flex items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 px-3.5 py-2.5 text-xs text-[var(--text-primary)] shadow-lg backdrop-blur-sm transition-all duration-200 animate-[fadeSlideIn_0.2s_ease-out]"
           >
             <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconColor}`} aria-hidden="true" />
             <span className="flex-1 leading-snug font-medium">{toast.message}</span>
@@ -37,7 +37,7 @@ export default function ToastContainer({ toasts, onDismiss }) {
               type="button"
               onClick={() => onDismiss(toast.id)}
               aria-label="Dismiss notification"
-              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]"
             >
               <X className="h-3.5 w-3.5" />
             </button>

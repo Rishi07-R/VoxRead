@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { BookOpenText, FilePenLine, Clock, Sparkles, X, Upload, MessageSquareText } from 'lucide-react';
+import { X, Upload } from 'lucide-react';
 
 import Header from './components/Header';
 import ReaderStage from './components/ReaderStage';
+import StudySidebar from './components/StudySidebar';
 import TextEditor from './components/TextEditor';
 import ControlDock from './components/ControlDock';
+import FloatingPlaybackDock from './components/FloatingPlaybackDock';
 import PronunciationModal from './components/PronunciationModal';
 import LibraryDrawer from './components/LibraryDrawer';
 import ShortcutsModal from './components/ShortcutsModal';
@@ -12,17 +14,16 @@ import ExportModal from './components/ExportModal';
 import ModelManagerModal from './components/ModelManagerModal';
 import UploadZone from './components/UploadZone';
 import ToastContainer from './components/ToastContainer';
-import MobilePlayerBar from './components/MobilePlayerBar';
 import SummaryModal from './components/SummaryModal';
 import DoubtChatDrawer from './components/DoubtChatDrawer';
 
-import { DEMO_PRESETS } from './data/presets';
+import { DEMO_PRESETS, ONBOARDING_SAMPLE_IDS } from './data/presets';
+import { getWorkspaceTheme } from './utils/themeTokens';
 import { tokenizeDocument } from './utils/textTokenizer';
 import { detectTextLanguage } from './utils/languageDetector';
 import { parseUploadedFile } from './utils/fileParser';
 import {
   translateDocumentText,
-  normalizeTranslatorLangCode,
   TRANSLATION_TARGET_LANGUAGES,
 } from './utils/translator';
 import {
@@ -41,7 +42,7 @@ import {
 } from './lib/supabase';
 
 const DEFAULT_ACCESSIBILITY = {
-  theme: 'light',
+  theme: 'cream',
   fontSize: 19,
   lineSpacing: 'relaxed',
   wideLetterSpacing: false,
@@ -51,12 +52,15 @@ const DEFAULT_ACCESSIBILITY = {
 };
 
 export default function App() {
-  // Core document state (automatically loads first demo preset on start)
-  const [activePresetId, setActivePresetId] = useState(DEMO_PRESETS[0].id);
+  // Empty initial workspace state (populated only by URL ?text= param, file upload, paste, or sample chip)
+  const [activePresetId, setActivePresetId] = useState(null);
   const [activeLibraryDocId, setActiveLibraryDocId] = useState(null);
-  const [documentTitle, setDocumentTitle] = useState(DEMO_PRESETS[0].title);
-  const [documentText, setDocumentText] = useState(DEMO_PRESETS[0].text);
+  const [documentTitle, setDocumentTitle] = useState('');
+  const [documentText, setDocumentText] = useState('');
   const [activeTab, setActiveTab] = useState('read'); // 'read' | 'edit'
+  const [editorFocusNonce, setEditorFocusNonce] = useState(0);
+  const [showTranslateBar, setShowTranslateBar] = useState(false);
+  const [isSettingsDrawerOpen, setIsSettingsDrawerOpen] = useState(false);
 
   // Persisted settings & dictionary
   const [rate, setRate] = useLocalStorage('voxread_rate_v1', 1.0);
@@ -78,6 +82,14 @@ export default function App() {
     'voxread_accessibility_v1',
     DEFAULT_ACCESSIBILITY
   );
+
+  // Keep root <html> theme class in sync so CSS custom properties apply across portals & drawers
+  useEffect(() => {
+    const themeClass = `theme-${accessibility.theme || 'cream'}`;
+    const root = document.documentElement;
+    root.classList.remove('theme-cream', 'theme-light', 'theme-dark', 'theme-contrast');
+    root.classList.add(themeClass);
+  }, [accessibility.theme]);
   const [autoDetectLanguage, setAutoDetectLanguage] = useLocalStorage(
     'voxread_autodetect_lang_v1',
     true
@@ -161,6 +173,20 @@ export default function App() {
   const activeReadingText = isTranslatedViewActive
     ? translationResult.translatedText
     : documentText;
+
+  const hasActiveText = activeReadingText.trim().length > 0;
+  const isActiveWorkspace = hasActiveText || activeTab === 'edit';
+  const activeTheme = useMemo(
+    () => getWorkspaceTheme(accessibility.theme),
+    [accessibility.theme]
+  );
+  const onboardingSamples = useMemo(
+    () =>
+      ONBOARDING_SAMPLE_IDS.map((id) =>
+        DEMO_PRESETS.find((p) => p.id === id)
+      ).filter(Boolean),
+    []
+  );
 
   // Tokenize active reading document cleanly (preserving original documentText separately)
   const documentData = useMemo(
@@ -493,10 +519,24 @@ export default function App() {
     setRate,
   ]);
 
-  // Handlers
+  const handleNewDocument = useCallback(() => {
+    stopAllSpeech(true);
+    resetTranslationState();
+    setSkimMode('full');
+    setShowTranslateBar(false);
+    setActivePresetId(null);
+    setActiveLibraryDocId(null);
+    setIsManualVoiceLocked(false);
+    setFallbackNotice('');
+    setDocumentTitle('');
+    setDocumentText('');
+    setActiveTab('read');
+  }, [stopAllSpeech, resetTranslationState]);
+
   const handleSelectPreset = (preset) => {
     stopAllSpeech(true);
     resetTranslationState();
+    setShowTranslateBar(false);
     setSkimMode('full');
     setActivePresetId(preset.id);
     setActiveLibraryDocId(null);
@@ -821,95 +861,100 @@ export default function App() {
     Math.ceil(documentData.totalWords / (165 * Math.max(0.5, rate)))
   );
 
+  const isFlaggedActiveSentence = flaggedSentences.includes(telemetry.activeSentenceIndex);
+
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+    <div
+      className={`min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors duration-150 theme-${
+        accessibility.theme || 'cream'
+      }`}
+    >
       <Header
-        presets={DEMO_PRESETS}
-        activePresetId={activePresetId}
-        onSelectPreset={handleSelectPreset}
-        onOpenUpload={() => setIsUploadModalOpen(true)}
-        onOpenSummary={() => setIsSummaryOpen(true)}
-        onOpenDictionary={() => setIsDictionaryOpen(true)}
+        activeTitle={documentTitle}
+        onTitleChange={setDocumentTitle}
+        hasActiveWorkspace={isActiveWorkspace}
+        hasActiveText={hasActiveText}
+        onNewDocument={handleNewDocument}
         onOpenLibrary={() => setIsLibraryOpen(true)}
+        onOpenDoubtChat={() => setIsDoubtChatOpen(true)}
+        onOpenSettings={() => setIsSettingsDrawerOpen(true)}
+        onOpenDictionary={() => setIsDictionaryOpen(true)}
         onOpenModels={() => setIsModelManagerOpen(true)}
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
         libraryCount={libraryDocs.length}
         dictionaryCount={customDictionary.length}
         cachedPiperCount={cachedPiperList.length}
-        hasText={documentData.sentences.length > 0}
+        theme={activeTheme}
       />
 
-      {/* Main Two-Column Workspace */}
-      <main className="mx-auto max-w-[1440px] px-4 py-6 pb-24 sm:px-6 md:pb-6">
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,65%)_minmax(0,35%)] lg:items-start">
-          {/* Left Column (65%): Document Header, Tabs, Editor / Synchronized Reader */}
-          <section aria-label="Reading workspace" className="min-w-0 space-y-4">
-            {/* Document Title & Metadata Bar */}
-            <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-xs sm:px-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="truncate text-lg font-bold tracking-tight text-[#0F172A] sm:text-xl">
-                      {documentTitle || 'Untitled Document'}
-                    </h1>
-                    {normalizationSettings.enabled && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF2FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#4F46E5]">
-                        <Sparkles className="h-3 w-3" aria-hidden="true" />
-                        Smart Speech On
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[#64748B]">
-                    <span>{documentData.totalWords.toLocaleString()} words</span>
-                    <span aria-hidden="true">•</span>
-                    <span>{documentData.sentences.length} sentences</span>
-                    <span aria-hidden="true">•</span>
-                    <span className="inline-flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                      ~{estimatedTotalMinutes} min listen
-                    </span>
-                  </div>
-                </div>
+      {/* Editorial Reading Studio (Onboarding Card when empty, Sidebar + 72ch Reading Canvas when active) */}
+      <main
+        className={`mx-auto px-4 py-6 sm:px-6 ${
+          isActiveWorkspace ? 'max-w-[1260px]' : 'max-w-[1160px]'
+        } ${hasActiveText ? 'pb-28' : 'pb-12'}`}
+      >
+        <div
+          className={
+            isActiveWorkspace
+              ? 'grid grid-cols-1 items-start gap-6 lg:grid-cols-[290px_minmax(0,1fr)]'
+              : 'min-w-0'
+          }
+        >
+          {isActiveWorkspace && (
+            <StudySidebar
+              hasActiveText={hasActiveText}
+              activeTab={activeTab}
+              onChangeTab={setActiveTab}
+              detectedLanguage={detectedLanguage}
+              smartSpeechEnabled={normalizationSettings.enabled}
+              totalWords={documentData.totalWords}
+              totalSentences={documentData.sentences.length}
+              estimatedMinutes={estimatedTotalMinutes}
+              onOpenSummary={() => setIsSummaryOpen(true)}
+              translation={{
+                showPanel: showTranslateBar,
+                onTogglePanel: () => setShowTranslateBar((prev) => !prev),
+                sourceLabel: sourceLanguageInfo.label,
+                sourceLocale: sourceLanguageInfo.locale,
+                targetCode: translationTarget,
+                targetCodeResult: translationResult?.targetCode || '',
+                onChangeTarget: handleChangeTranslationTarget,
+                onTranslate: handleTranslateDocument,
+                onCancel: handleCancelTranslation,
+                isTranslating,
+                isViewingTranslated,
+                progress: translationProgress,
+                error: translationError,
+              }}
+              skimMode={skimMode}
+              onChangeSkimMode={(nextMode) => {
+                stopAllSpeech(false);
+                setSkimMode(nextMode);
+              }}
+              isFlaggedActive={isFlaggedActiveSentence}
+              flaggedCount={flaggedSentences.length}
+              onToggleFlagSentence={() => toggleFlagSentence(telemetry.activeSentenceIndex)}
+              onPlayFlaggedOnly={() => {
+                if (flaggedSentences.length === 0) return;
+                setSkimMode('flagged');
+                play({ skimModeOverride: 'flagged' });
+              }}
+              readingRuler={accessibility.readingRuler}
+              onToggleReadingRuler={() =>
+                setAccessibility((prev) => ({
+                  ...prev,
+                  readingRuler: !prev.readingRuler,
+                }))
+              }
+              onSaveToLibrary={() => handleSaveToLibrary()}
+              justSaved={justSaved}
+              onOpenExport={() => setIsExportOpen(true)}
+              onOpenSettings={() => setIsSettingsDrawerOpen(true)}
+            />
+          )}
 
-                {/* Read Aloud / Edit Text Tabs */}
-                <div
-                  role="tablist"
-                  aria-label="Document view mode"
-                  className="inline-flex rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-1"
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'read'}
-                    onClick={() => setActiveTab('read')}
-                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition ${
-                      activeTab === 'read'
-                        ? 'bg-white text-[#4F46E5] shadow-xs'
-                        : 'text-[#64748B] hover:text-[#0F172A]'
-                    }`}
-                  >
-                    <BookOpenText className="h-3.5 w-3.5" aria-hidden="true" />
-                    Read Aloud
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'edit'}
-                    onClick={() => setActiveTab('edit')}
-                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition ${
-                      activeTab === 'edit'
-                        ? 'bg-white text-[#4F46E5] shadow-xs'
-                        : 'text-[#64748B] hover:text-[#0F172A]'
-                    }`}
-                  >
-                    <FilePenLine className="h-3.5 w-3.5" aria-hidden="true" />
-                    Edit Text
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Active Mode Stage */}
+          {/* Main Reading Stage / Editor */}
+          <section aria-label="Reading workspace" className="min-w-0">
             {activeTab === 'read' ? (
               <ReaderStage
                 documentData={documentData}
@@ -938,10 +983,6 @@ export default function App() {
                     : ''
                 }
                 skimMode={skimMode}
-                onChangeSkimMode={(nextMode) => {
-                  stopAllSpeech(false);
-                  setSkimMode(nextMode);
-                }}
                 flaggedSentences={flaggedSentences}
                 onToggleFlagSentence={toggleFlagSentence}
                 onPlayFlaggedOnly={() => {
@@ -961,9 +1002,18 @@ export default function App() {
                       }
                     : null
                 }
+                onFileParsed={handleFileParsed}
+                onStartPasteText={() => {
+                  setActiveTab('edit');
+                  setEditorFocusNonce((n) => n + 1);
+                }}
+                latestSavedDoc={libraryDocs[0] || null}
+                onResumeSavedSession={(doc) => handleOpenLibraryDocument(doc, false)}
+                onboardingSamples={onboardingSamples}
+                onSelectSample={handleSelectPreset}
               />
             ) : (
-              <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-xs sm:p-6">
+              <div className="mx-auto w-full max-w-[72ch] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-xs transition-colors sm:p-8">
                 <TextEditor
                   title={documentTitle}
                   onTitleChange={setDocumentTitle}
@@ -973,105 +1023,124 @@ export default function App() {
                   onSwitchToReader={() => setActiveTab('read')}
                   wordCount={documentData.totalWords}
                   charCount={documentData.totalChars}
+                  autoFocusEditor={editorFocusNonce > 0}
+                  theme={activeTheme}
                 />
               </div>
             )}
           </section>
-
-          {/* Right Column (35%, sticky): Controls */}
-          <div className="lg:sticky lg:top-20">
-            <ControlDock
-              playbackProps={{
-                isSupported: speechSupported && voicesSupported,
-                status,
-                isGeneratingAudio,
-                isSystemSpeechActive,
-                analyserNode,
-                speechError,
-                telemetry,
-                languages,
-                selectedLanguageCode,
-                onSelectLanguage: handleManualLanguageSelect,
-                voicesForSelectedLanguage,
-                selectedVoice,
-                selectedVoiceId,
-                onSelectVoice: handleManualVoiceSelect,
-                onSwitchToSystemFallback: switchToSystemFallback,
-                autoDetectLanguage,
-                onToggleAutoDetectLanguage: (checked) => {
-                  setAutoDetectLanguage(checked);
-                  if (checked) {
-                    setIsManualVoiceLocked(false);
-                    applyAutoVoiceSelection(activeReadingText, true);
-                  }
-                },
-                autoSwitchParagraphVoice,
-                onToggleAutoSwitchParagraphVoice: setAutoSwitchParagraphVoice,
-                detectionInfo,
-                isManualVoiceLocked,
-                onAutoMatchVoice: handleAutoMatchVoice,
-                voiceRuntimeStatus,
-                downloadProgress,
-                activeDownloadKey,
-                onCancelDownload: cancelActiveDownload,
-                onDownloadSelectedModel: downloadVoiceModel,
-                modelActionError,
-                onOpenModelManager: () => setIsModelManagerOpen(true),
-                onPreviewVoice: handlePreviewVoice,
-                isPreviewing,
-                rate,
-                onRateChange: setRate,
-                pitch,
-                onPitchChange: setPitch,
-                sentenceDelayMs,
-                onSentenceDelayChange: setSentenceDelayMs,
-                onTogglePlayPause: togglePlayPause,
-                onStop: stop,
-                onPrevSentence: prevSentence,
-                onNextSentence: nextSentence,
-                onPrevParagraph: prevParagraph,
-                onNextParagraph: nextParagraph,
-                hasText: documentData.sentences.length > 0,
-                translationProps: {
-                  sourceLabel: sourceLanguageInfo.label,
-                  sourceCode: normalizeTranslatorLangCode(sourceLanguageInfo.locale),
-                  targetCode: translationTarget,
-                  onChangeTarget: handleChangeTranslationTarget,
-                  onTranslate: handleTranslateDocument,
-                  onCancelTranslate: handleCancelTranslation,
-                  isTranslating,
-                  progress: translationProgress,
-                  error: translationError,
-                  hasTranslation: Boolean(translationResult),
-                  isViewingTranslated,
-                  targetLabel: translationResult?.targetLabel || '',
-                  onToggleView: handleToggleTranslationView,
-                },
-              }}
-              normalizationSettings={effectiveNormalizationSettings}
-              onNormalizationChange={setNormalizationSettings}
-              onOpenDictionary={() => {
-                setDictionaryPrefill('');
-                setIsDictionaryOpen(true);
-              }}
-              dictionaryCount={customDictionary.length}
-              previewSentence={
-                documentData.sentences[telemetry.activeSentenceIndex] ||
-                documentData.sentences[0] ||
-                null
-              }
-              customDictionary={customDictionary}
-              acronyms={effectiveAcronyms}
-              accessibility={accessibility}
-              onAccessibilityChange={setAccessibility}
-              onSaveToLibrary={() => handleSaveToLibrary()}
-              onOpenExport={() => setIsExportOpen(true)}
-              hasText={documentData.sentences.length > 0}
-              justSaved={justSaved}
-            />
-          </div>
         </div>
       </main>
+
+      {/* Slide-Over Voice, Normalization & Accessibility Settings Drawer */}
+      {isSettingsDrawerOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Voice and Accessibility Settings"
+          className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsSettingsDrawerOpen(false);
+          }}
+        >
+          <div className="flex h-full w-full max-w-md flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3.5">
+              <div>
+                <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                  Voice, Normalization &amp; Accessibility
+                </h2>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Adjust reading speed, voice engine, themes, ruler &amp; normalization
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSettingsDrawerOpen(false)}
+                aria-label="Close Settings Drawer"
+                className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="vox-scroll flex-1 overflow-y-auto p-4">
+              <ControlDock
+                playbackProps={{
+                  isSupported: speechSupported && voicesSupported,
+                  status,
+                  isGeneratingAudio,
+                  isSystemSpeechActive,
+                  analyserNode,
+                  speechError,
+                  telemetry,
+                  languages,
+                  selectedLanguageCode,
+                  onSelectLanguage: handleManualLanguageSelect,
+                  voicesForSelectedLanguage,
+                  selectedVoice,
+                  selectedVoiceId,
+                  onSelectVoice: handleManualVoiceSelect,
+                  onSwitchToSystemFallback: switchToSystemFallback,
+                  autoDetectLanguage,
+                  onToggleAutoDetectLanguage: (checked) => {
+                    setAutoDetectLanguage(checked);
+                    if (checked) {
+                      setIsManualVoiceLocked(false);
+                      applyAutoVoiceSelection(activeReadingText, true);
+                    }
+                  },
+                  autoSwitchParagraphVoice,
+                  onToggleAutoSwitchParagraphVoice: setAutoSwitchParagraphVoice,
+                  detectionInfo,
+                  isManualVoiceLocked,
+                  onAutoMatchVoice: handleAutoMatchVoice,
+                  voiceRuntimeStatus,
+                  downloadProgress,
+                  activeDownloadKey,
+                  onCancelDownload: cancelActiveDownload,
+                  onDownloadSelectedModel: downloadVoiceModel,
+                  modelActionError,
+                  onOpenModelManager: () => setIsModelManagerOpen(true),
+                  onPreviewVoice: handlePreviewVoice,
+                  isPreviewing,
+                  rate,
+                  onRateChange: setRate,
+                  pitch,
+                  onPitchChange: setPitch,
+                  sentenceDelayMs,
+                  onSentenceDelayChange: setSentenceDelayMs,
+                  onTogglePlayPause: togglePlayPause,
+                  onStop: stop,
+                  onPrevSentence: prevSentence,
+                  onNextSentence: nextSentence,
+                  onPrevParagraph: prevParagraph,
+                  onNextParagraph: nextParagraph,
+                  hasText: documentData.sentences.length > 0,
+                }}
+                normalizationSettings={effectiveNormalizationSettings}
+                onNormalizationChange={setNormalizationSettings}
+                onOpenDictionary={() => {
+                  setDictionaryPrefill('');
+                  setIsDictionaryOpen(true);
+                }}
+                dictionaryCount={customDictionary.length}
+                previewSentence={
+                  documentData.sentences[telemetry.activeSentenceIndex] ||
+                  documentData.sentences[0] ||
+                  null
+                }
+                customDictionary={customDictionary}
+                acronyms={effectiveAcronyms}
+                accessibility={accessibility}
+                onAccessibilityChange={setAccessibility}
+                onSaveToLibrary={() => handleSaveToLibrary()}
+                onOpenExport={() => setIsExportOpen(true)}
+                hasText={documentData.sentences.length > 0}
+                justSaved={justSaved}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Quick Upload Modal */}
       {isUploadModalOpen && (
@@ -1079,18 +1148,18 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="upload-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
         >
-          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-4">
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
               <div>
                 <h2
                   id="upload-modal-title"
-                  className="text-base font-semibold text-[#0F172A]"
+                  className="text-base font-semibold text-[var(--text-primary)]"
                 >
                   Import Document
                 </h2>
-                <p className="text-xs text-[#64748B]">
+                <p className="text-xs text-[var(--text-secondary)]">
                   Extract readable text locally from TXT, MD, PDF, or DOCX files.
                 </p>
               </div>
@@ -1098,7 +1167,7 @@ export default function App() {
                 type="button"
                 onClick={() => setIsUploadModalOpen(false)}
                 aria-label="Close Upload Dialog"
-                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1185,47 +1254,44 @@ export default function App() {
       {isGlobalDragging && (
         <div
           aria-live="polite"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-indigo-950/60 p-6 backdrop-blur-sm transition-opacity"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-6 backdrop-blur-sm transition-opacity"
         >
-          <div className="flex max-w-md flex-col items-center rounded-3xl border-2 border-dashed border-indigo-300 bg-white/95 px-8 py-10 text-center shadow-2xl">
-            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-[#4F46E5] shadow-sm">
+          <div className="flex max-w-md flex-col items-center rounded-3xl border-2 border-dashed border-[var(--accent-primary)] bg-[var(--bg-surface)] px-8 py-10 text-center shadow-2xl">
+            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-soft)] text-[var(--accent-primary)] shadow-sm">
               <Upload className="h-7 w-7" />
             </div>
-            <p className="text-base font-bold text-[#0F172A]">
+            <p className="text-base font-bold text-[var(--text-primary)]">
               Drop your PDF, DOCX, TXT, or MD file to read aloud
             </p>
-            <p className="mt-1.5 text-xs text-[#64748B]">
+            <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
               Text is extracted locally in your browser — nothing is uploaded to a server.
             </p>
           </div>
         </div>
       )}
 
-      {/* Mobile Sticky Bottom Quick Player (< 768px) */}
-      <MobilePlayerBar
+      {/* Compact Glassmorphic Bottom Floating Playback Dock (Active Reading Workspace) */}
+      <FloatingPlaybackDock
+        isSupported={speechSupported && voicesSupported}
         status={status}
         isGeneratingAudio={isGeneratingAudio}
+        isSystemSpeechActive={isSystemSpeechActive}
+        analyserNode={analyserNode}
+        telemetry={telemetry}
         rate={rate}
         onRateChange={setRate}
+        voicesForSelectedLanguage={voicesForSelectedLanguage}
+        selectedVoiceId={selectedVoiceId}
+        selectedLanguageCode={selectedLanguageCode}
+        onSelectVoice={handleManualVoiceSelect}
         onTogglePlayPause={togglePlayPause}
+        onStop={stop}
         onPrevSentence={prevSentence}
         onNextSentence={nextSentence}
-        hasText={documentData.sentences.length > 0}
-        onJumpToControls={() => {
-          document.getElementById('control-dock')?.scrollIntoView({ behavior: 'smooth' });
-        }}
+        onOpenSettings={() => setIsSettingsDrawerOpen(true)}
+        hasText={hasActiveText}
+        theme={activeTheme}
       />
-
-      {/* Floating "Ask Doubts" AI Tutor Launcher */}
-      <button
-        type="button"
-        onClick={() => setIsDoubtChatOpen(true)}
-        aria-label="Open Ask Doubts AI Tutor"
-        className="fixed right-4 bottom-20 z-40 inline-flex min-h-12 items-center gap-2 rounded-full bg-[#4F46E5] px-4 py-2.5 text-sm font-semibold text-white shadow-lg ring-2 ring-white transition hover:bg-[#4338CA] active:scale-95 md:bottom-5"
-      >
-        <MessageSquareText className="h-4 w-4" aria-hidden="true" />
-        <span>Ask Doubts</span>
-      </button>
 
       {/* Document Summarizer Modal */}
       <SummaryModal

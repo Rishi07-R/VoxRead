@@ -1,19 +1,98 @@
 @import "tailwindcss";
 
 @layer base {
-  :root {
+  :root,
+  .theme-cream {
     --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    --bg-canvas: #FBF8F3;
+    --bg-surface: #FFFDF9;
+    --bg-surface-muted: #F3ECE1;
+    --border-subtle: #E7DFD3;
+    --text-primary: #1C1917;
+    --text-secondary: #57534E;
+    --accent-primary: #B45309;
+    --accent-hover: #92400E;
+    --accent-soft: #FEF3C7;
+    --accent-text: #92400E;
+    --accent-contrast: #FFFFFF;
+    --highlight-word: #FDE68A;
+    --highlight-word-text: #1C1917;
+    --highlight-sentence: rgba(254, 243, 199, 0.72);
+    --highlight-sentence-border: #D97706;
+  }
+
+  .theme-light {
+    --bg-canvas: #F8FAFC;
+    --bg-surface: #FFFFFF;
+    --bg-surface-muted: #F1F5F9;
+    --border-subtle: #E2E8F0;
+    --text-primary: #0F172A;
+    --text-secondary: #475569;
+    --accent-primary: #2563EB;
+    --accent-hover: #1D4ED8;
+    --accent-soft: #DBEAFE;
+    --accent-text: #1E40AF;
+    --accent-contrast: #FFFFFF;
+    --highlight-word: #BFDBFE;
+    --highlight-word-text: #0F172A;
+    --highlight-sentence: rgba(219, 234, 254, 0.65);
+    --highlight-sentence-border: #2563EB;
+  }
+
+  .theme-dark {
+    --bg-canvas: #0F172A;
+    --bg-surface: #1E293B;
+    --bg-surface-muted: #334155;
+    --border-subtle: #334155;
+    --text-primary: #F8FAFC;
+    --text-secondary: #94A3B8;
+    --accent-primary: #F59E0B;
+    --accent-hover: #D97706;
+    --accent-soft: #451A03;
+    --accent-text: #FCD34D;
+    --accent-contrast: #0F172A;
+    --highlight-word: #B45309;
+    --highlight-word-text: #FFFFFF;
+    --highlight-sentence: rgba(245, 158, 11, 0.14);
+    --highlight-sentence-border: #F59E0B;
+  }
+
+  .theme-contrast {
+    --bg-canvas: #000000;
+    --bg-surface: #000000;
+    --bg-surface-muted: #111111;
+    --border-subtle: #FFFF00;
+    --text-primary: #FFFFFF;
+    --text-secondary: #FFFF00;
+    --accent-primary: #FFFF00;
+    --accent-hover: #EAB308;
+    --accent-soft: #222200;
+    --accent-text: #FFFF00;
+    --accent-contrast: #000000;
+    --highlight-word: #FFFF00;
+    --highlight-word-text: #000000;
+    --highlight-sentence: rgba(255, 255, 0, 0.16);
+    --highlight-sentence-border: #FFFF00;
   }
 
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    accent-color: var(--accent-primary);
   }
 
   /* Accessible focus indicators */
   :focus-visible {
-    outline: 2px solid #4F46E5;
+    outline: 2px solid var(--accent-primary);
     outline-offset: 2px;
   }
 }
@@ -43,12 +122,12 @@
 }
 
 .vox-scroll::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.28);
+  background: var(--border-subtle);
   border-radius: 9999px;
 }
 
 .vox-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.45);
+  background: var(--text-secondary);
 }
 
 /* Clean custom range slider styling */
@@ -57,7 +136,7 @@ input[type="range"].vox-slider {
   appearance: none;
   height: 6px;
   border-radius: 9999px;
-  background: #E2E8F0;
+  background: var(--border-subtle);
   cursor: pointer;
 }
 
@@ -67,9 +146,9 @@ input[type="range"].vox-slider::-webkit-slider-thumb {
   width: 18px;
   height: 18px;
   border-radius: 9999px;
-  background: #4F46E5;
-  border: 2px solid #FFFFFF;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  background: var(--accent-primary);
+  border: 2px solid var(--bg-surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
   transition: transform 0.12s ease;
 }
 
@@ -81,9 +160,9 @@ input[type="range"].vox-slider::-moz-range-thumb {
   width: 18px;
   height: 18px;
   border-radius: 9999px;
-  background: #4F46E5;
-  border: 2px solid #FFFFFF;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  background: var(--accent-primary);
+  border: 2px solid var(--bg-surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 
 @keyframes fadeSlideIn {
