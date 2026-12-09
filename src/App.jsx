@@ -1,0 +1,1295 @@
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { BookOpenText, FilePenLine, Clock, Sparkles, X, Upload, MessageSquareText } from 'lucide-react';
+
+import Header from './components/Header';
+import ReaderStage from './components/ReaderStage';
+import TextEditor from './components/TextEditor';
+import ControlDock from './components/ControlDock';
+import PronunciationModal from './components/PronunciationModal';
+import LibraryDrawer from './components/LibraryDrawer';
+import ShortcutsModal from './components/ShortcutsModal';
+import ExportModal from './components/ExportModal';
+import ModelManagerModal from './components/ModelManagerModal';
+import UploadZone from './components/UploadZone';
+import ToastContainer from './components/ToastContainer';
+import MobilePlayerBar from './components/MobilePlayerBar';
+import SummaryModal from './components/SummaryModal';
+import DoubtChatDrawer from './components/DoubtChatDrawer';
+
+import { DEMO_PRESETS } from './data/presets';
+import { tokenizeDocument } from './utils/textTokenizer';
+import { detectTextLanguage } from './utils/languageDetector';
+import { parseUploadedFile } from './utils/fileParser';
+import {
+  translateDocumentText,
+  normalizeTranslatorLangCode,
+  TRANSLATION_TARGET_LANGUAGES,
+} from './utils/translator';
+import {
+  DEFAULT_NORMALIZATION_SETTINGS,
+  DEFAULT_ACRONYMS,
+  buildNormalizedSentenceSpeech,
+} from './utils/textNormalizer';
+import { useVoices } from './hooks/useVoices';
+import { useSpeechEngine } from './hooks/useSpeechEngine';
+import { useLocalStorage } from './hooks/useLocalStorage';
+import {
+  fetchLibraryDocuments,
+  saveLibraryDocument,
+  updateLibraryDocumentPosition,
+  deleteLibraryDocument,
+} from './lib/supabase';
+
+const DEFAULT_ACCESSIBILITY = {
+  theme: 'light',
+  fontSize: 19,
+  lineSpacing: 'relaxed',
+  wideLetterSpacing: false,
+  bionicReading: false,
+  focusMode: false,
+  readingRuler: false,
+};
+
+export default function App() {
+  // Core document state (automatically loads first demo preset on start)
+  const [activePresetId, setActivePresetId] = useState(DEMO_PRESETS[0].id);
+  const [activeLibraryDocId, setActiveLibraryDocId] = useState(null);
+  const [documentTitle, setDocumentTitle] = useState(DEMO_PRESETS[0].title);
+  const [documentText, setDocumentText] = useState(DEMO_PRESETS[0].text);
+  const [activeTab, setActiveTab] = useState('read'); // 'read' | 'edit'
+
+  // Persisted settings & dictionary
+  const [rate, setRate] = useLocalStorage('voxread_rate_v1', 1.0);
+  const [pitch, setPitch] = useLocalStorage('voxread_pitch_v1', 1.0);
+  const [sentenceDelayMs, setSentenceDelayMs] = useLocalStorage('voxread_delay_v1', 300);
+  const [normalizationSettings, setNormalizationSettings] = useLocalStorage(
+    'voxread_normalization_v1',
+    DEFAULT_NORMALIZATION_SETTINGS
+  );
+  const [customDictionary, setCustomDictionary] = useLocalStorage(
+    'voxread_custom_dictionary_v1',
+    []
+  );
+  const [acronyms, setAcronyms] = useLocalStorage(
+    'voxread_acronyms_v1',
+    DEFAULT_ACRONYMS
+  );
+  const [accessibility, setAccessibility] = useLocalStorage(
+    'voxread_accessibility_v1',
+    DEFAULT_ACCESSIBILITY
+  );
+  const [autoDetectLanguage, setAutoDetectLanguage] = useLocalStorage(
+    'voxread_autodetect_lang_v1',
+    true
+  );
+  const [autoSwitchParagraphVoice, setAutoSwitchParagraphVoice] = useLocalStorage(
+    'voxread_autoswitch_para_v1',
+    true
+  );
+  const [isManualVoiceLocked, setIsManualVoiceLocked] = useState(false);
+  const [fallbackNotice, setFallbackNotice] = useState('');
+  const [skimMode, setSkimMode] = useState('full');
+  const [bookmarkMap, setBookmarkMap] = useLocalStorage('voxread_bookmarks_v1', {});
+
+  // Client-side translation state
+  const [translationTarget, setTranslationTarget] = useState('original');
+  const [translationResult, setTranslationResult] = useState(null);
+  const [isViewingTranslated, setIsViewingTranslated] = useState(false);
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [translationProgress, setTranslationProgress] = useState({ completed: 0, total: 0 });
+  const [translationError, setTranslationError] = useState('');
+  const translationAbortRef = useRef(null);
+
+  const resetTranslationState = useCallback(() => {
+    if (translationAbortRef.current) {
+      translationAbortRef.current.abort();
+      translationAbortRef.current = null;
+    }
+    setTranslationTarget('original');
+    setTranslationResult(null);
+    setIsViewingTranslated(false);
+    setIsTranslating(false);
+    setTranslationProgress({ completed: 0, total: 0 });
+    setTranslationError('');
+  }, []);
+
+  // Modals & Drawers
+  const [isDictionaryOpen, setIsDictionaryOpen] = useState(false);
+  const [isLibraryOpen, setIsLibraryOpen] = useState(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isModelManagerOpen, setIsModelManagerOpen] = useState(false);
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [isSummaryOpen, setIsSummaryOpen] = useState(false);
+  const [isDoubtChatOpen, setIsDoubtChatOpen] = useState(false);
+  const [doubtSelectionPrompt, setDoubtSelectionPrompt] = useState('');
+  const [dictionaryPrefill, setDictionaryPrefill] = useState('');
+
+  // Library state
+  const [libraryDocs, setLibraryDocs] = useState([]);
+  const [storageSource, setStorageSource] = useState('local');
+  const [justSaved, setJustSaved] = useState(false);
+
+  // URL autoplay pending flag
+  const [pendingAutoplay, setPendingAutoplay] = useState(false);
+
+  // Toast notifications & global file drag-and-drop
+  const [toasts, setToasts] = useState([]);
+  const [isGlobalDragging, setIsGlobalDragging] = useState(false);
+  const dragDepthRef = useRef(0);
+  const hasHydratedInitialToastRef = useRef(false);
+  const lastAnnouncedVoiceKeyRef = useRef('');
+
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const addToast = useCallback(
+    (message, variant = 'info', durationMs = 3400) => {
+      const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-2), { id, message, variant }]);
+      window.setTimeout(() => {
+        dismissToast(id);
+      }, durationMs);
+    },
+    [dismissToast]
+  );
+
+  const isTranslatedViewActive = Boolean(
+    isViewingTranslated && translationResult?.translatedText
+  );
+  const activeReadingText = isTranslatedViewActive
+    ? translationResult.translatedText
+    : documentText;
+
+  // Tokenize active reading document cleanly (preserving original documentText separately)
+  const documentData = useMemo(
+    () => tokenizeDocument(activeReadingText),
+    [activeReadingText]
+  );
+
+  // Voices hook (Two-Tier Free Client-Side TTS: Browser / OS default + on-demand Piper WASM)
+  const {
+    isSupported: voicesSupported,
+    wasmSupported,
+    voiceRuntimeStatus,
+    setVoiceRuntimeStatus,
+    languages,
+    selectedLanguageCode,
+    selectLanguage,
+    voicesForSelectedLanguage,
+    piperVoices,
+    selectedVoice,
+    selectedVoiceId,
+    setSelectedVoiceId,
+    cachedPiperList,
+    refreshCacheStats,
+    downloadVoiceModel,
+    cancelActiveDownload,
+    activeDownloadKey,
+    downloadProgress,
+    setDownloadProgress,
+    removePiperModel,
+    clearAllModels,
+    resolveVoiceForLocale,
+    autoSelectVoiceForLocale,
+    switchToSystemFallback,
+    modelActionError,
+    previewVoice,
+    isPreviewing,
+    systemVoiceCount,
+  } = useVoices();
+
+  // Detect dominant language of source text and currently active reading view
+  const sourceLanguageInfo = useMemo(
+    () => detectTextLanguage(documentText),
+    [documentText]
+  );
+
+  const detectedLanguage = useMemo(
+    () => detectTextLanguage(activeReadingText),
+    [activeReadingText]
+  );
+
+  const detectionInfo = useMemo(
+    () => ({
+      ...detectedLanguage,
+      fallbackNotice,
+    }),
+    [detectedLanguage, fallbackNotice]
+  );
+
+  const applyAutoVoiceSelection = useCallback(
+    (textToInspect, forceUnlock = false, notify = false) => {
+      if (!autoDetectLanguage && !forceUnlock) return;
+      const clean = (textToInspect || '').trim();
+      if (!clean) return;
+      const detected = detectTextLanguage(clean);
+      const resolution = autoSelectVoiceForLocale(detected.locale, detected.label);
+      setFallbackNotice(resolution.fallbackNotice || '');
+
+      if (resolution.voice) {
+        const announceKey = `${detected.locale}:${resolution.voice.id}`;
+        const voiceName = resolution.voice.displayName || resolution.voice.name || 'Default Voice';
+        if (notify && announceKey !== lastAnnouncedVoiceKeyRef.current) {
+          addToast(
+            `Detected ${detected.label} — Selected ${voiceName}`,
+            resolution.voice.engine === 'system' ? 'info' : 'ai'
+          );
+        }
+        lastAnnouncedVoiceKeyRef.current = announceKey;
+      }
+    },
+    [autoDetectLanguage, autoSelectVoiceForLocale, addToast]
+  );
+
+  // Persist reading position automatically when reading a saved library document
+  const handleSentenceChange = useCallback(
+    (sentenceIdx, totalSentences) => {
+      if (!activeLibraryDocId) return;
+      updateLibraryDocumentPosition(activeLibraryDocId, sentenceIdx, totalSentences);
+      setLibraryDocs((prev) =>
+        prev.map((d) =>
+          d.id === activeLibraryDocId
+            ? {
+                ...d,
+                lastSentenceIndex: sentenceIdx,
+                totalSentences,
+                lastAccessedAt: new Date().toISOString(),
+              }
+            : d
+        )
+      );
+    },
+    [activeLibraryDocId]
+  );
+
+  // Speech Engine hook
+  const effectiveNormalizationSettings = useMemo(
+    () => ({ ...DEFAULT_NORMALIZATION_SETTINGS, ...normalizationSettings }),
+    [normalizationSettings]
+  );
+  const effectiveAcronyms = useMemo(
+    () => ({ ...DEFAULT_ACRONYMS, ...acronyms }),
+    [acronyms]
+  );
+  const bookmarkKey = useMemo(
+    () => activeLibraryDocId || activePresetId || `doc_${(documentTitle || 'untitled').slice(0, 40)}_${activeReadingText.length}`,
+    [activeLibraryDocId, activePresetId, documentTitle, activeReadingText.length]
+  );
+  const flaggedSentences = useMemo(
+    () => bookmarkMap[bookmarkKey] || [],
+    [bookmarkMap, bookmarkKey]
+  );
+
+  const {
+    isSupported: speechSupported,
+    status,
+    isGeneratingAudio,
+    isSystemSpeechActive,
+    analyserNode,
+    speechError,
+    telemetry,
+    play,
+    togglePlayPause,
+    stop,
+    jumpToSentence,
+    jumpToWord,
+    speakCustomSnippet,
+    readSummaryAloud,
+    prevSentence,
+    nextSentence,
+    prevParagraph,
+    nextParagraph,
+    stopAllSpeech,
+  } = useSpeechEngine({
+    documentData,
+    selectedVoice,
+    activeLocale: detectedLanguage?.locale || selectedLanguageCode || 'en-US',
+    skimMode,
+    flaggedSentences,
+    rate,
+    pitch,
+    sentenceDelayMs,
+    normalizationSettings: effectiveNormalizationSettings,
+    customDictionary,
+    acronymOverrides: effectiveAcronyms,
+    onSentenceChange: handleSentenceChange,
+    onPiperDownloadProgress: setDownloadProgress,
+    onPiperStatusChange: (nextStatus) => {
+      setVoiceRuntimeStatus(nextStatus);
+    },
+    onPiperCacheUpdated: refreshCacheStats,
+    onVoiceFallback: (reason) => {
+      addToast(reason, 'info', 4500);
+    },
+    autoSwitchParagraphVoice: autoDetectLanguage && autoSwitchParagraphVoice && !isManualVoiceLocked,
+    resolveVoiceForLocale,
+    switchToSystemFallback,
+  });
+
+  // Load saved library on startup
+  useEffect(() => {
+    let active = true;
+    fetchLibraryDocuments().then(({ documents, source }) => {
+      if (!active) return;
+      setLibraryDocs(documents);
+      setStorageSource(source);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // URL parameter ingestion: ?text=...&autoplay=true
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const paramText = params.get('text');
+    const paramTitle = params.get('title');
+    const autoplay = params.get('autoplay') === 'true';
+
+    if (paramText && paramText.trim()) {
+      setActivePresetId(null);
+      setActiveLibraryDocId(null);
+      setIsManualVoiceLocked(false);
+      setDocumentTitle(paramTitle?.trim() || 'Shared Reading Text');
+      setDocumentText(paramText);
+      setActiveTab('read');
+      if (autoplay) {
+        setPendingAutoplay(true);
+      }
+    }
+  }, []);
+
+  // Re-apply auto-detection when voices hydrate (e.g. asynchronous system voices or Piper catalog)
+  // or when preset / URL text changes while not manually locked
+  useEffect(() => {
+    if (!autoDetectLanguage || isManualVoiceLocked) return undefined;
+    const clean = (activeReadingText || '').trim();
+    if (clean.replace(/\s+/g, '').length < 10) return undefined;
+
+    const timer = window.setTimeout(() => {
+      const shouldNotify = hasHydratedInitialToastRef.current;
+      applyAutoVoiceSelection(clean, false, shouldNotify);
+      hasHydratedInitialToastRef.current = true;
+    }, activeTab === 'edit' ? 600 : 60);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    activeReadingText,
+    activeTab,
+    autoDetectLanguage,
+    isManualVoiceLocked,
+    applyAutoVoiceSelection,
+  ]);
+
+  const toggleFlagSentence = useCallback(
+    (sentIdx) => {
+      if (typeof sentIdx !== 'number' || sentIdx < 0 || sentIdx >= documentData.sentences.length) {
+        return;
+      }
+      setBookmarkMap((prev) => {
+        const current = Array.isArray(prev[bookmarkKey]) ? prev[bookmarkKey] : [];
+        const exists = current.includes(sentIdx);
+        const nextList = exists
+          ? current.filter((idx) => idx !== sentIdx)
+          : [...current, sentIdx].sort((a, b) => a - b);
+        addToast(
+          exists
+            ? `Removed bookmark on sentence #${sentIdx + 1}`
+            : `Flagged sentence #${sentIdx + 1} for review`,
+          'info',
+          2400
+        );
+        return {
+          ...prev,
+          [bookmarkKey]: nextList,
+        };
+      });
+    },
+    [bookmarkKey, documentData.sentences.length, setBookmarkMap, addToast]
+  );
+
+  // Trigger autoplay once voices/speech are ready
+  useEffect(() => {
+    if (!pendingAutoplay) return;
+    if (documentData.sentences.length > 0 && speechSupported) {
+      const timer = window.setTimeout(() => {
+        play();
+        setPendingAutoplay(false);
+      }, 250);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [pendingAutoplay, documentData.sentences.length, speechSupported, play]);
+
+  // Global keyboard shortcuts (disabled inside editable inputs or when modals are open)
+  useEffect(() => {
+    const anyModalOpen =
+      isDictionaryOpen ||
+      isLibraryOpen ||
+      isShortcutsOpen ||
+      isExportOpen ||
+      isModelManagerOpen ||
+      isUploadModalOpen ||
+      isSummaryOpen ||
+      isDoubtChatOpen;
+
+    const handleKeyDown = (e) => {
+      if (anyModalOpen) return;
+
+      const target = e.target;
+      const tagName = target?.tagName?.toLowerCase();
+      const isEditable =
+        tagName === 'input' ||
+        tagName === 'textarea' ||
+        tagName === 'select' ||
+        target?.isContentEditable ||
+        Boolean(target?.closest?.('[contenteditable]'));
+
+      if (isEditable) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlayPause();
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        prevSentence();
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        nextSentence();
+      } else if (e.code === 'ArrowUp') {
+        e.preventDefault();
+        setRate((prev) => Math.min(2.5, Math.round((prev + 0.1) * 10) / 10));
+      } else if (e.code === 'ArrowDown') {
+        e.preventDefault();
+        setRate((prev) => Math.max(0.5, Math.round((prev - 0.1) * 10) / 10));
+      } else if (e.code === 'KeyB') {
+        e.preventDefault();
+        toggleFlagSentence(telemetry.activeSentenceIndex);
+      } else if (e.code === 'Escape') {
+        e.preventDefault();
+        stop();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    isDictionaryOpen,
+    isLibraryOpen,
+    isShortcutsOpen,
+    isExportOpen,
+    isModelManagerOpen,
+    isUploadModalOpen,
+    isSummaryOpen,
+    isDoubtChatOpen,
+    togglePlayPause,
+    toggleFlagSentence,
+    telemetry.activeSentenceIndex,
+    prevSentence,
+    nextSentence,
+    stop,
+    setRate,
+  ]);
+
+  // Handlers
+  const handleSelectPreset = (preset) => {
+    stopAllSpeech(true);
+    resetTranslationState();
+    setSkimMode('full');
+    setActivePresetId(preset.id);
+    setActiveLibraryDocId(null);
+    setIsManualVoiceLocked(false);
+    setDocumentTitle(preset.title);
+    setDocumentText(preset.text);
+    setActiveTab('read');
+
+    if (autoDetectLanguage) {
+      applyAutoVoiceSelection(preset.text, true, true);
+    }
+  };
+
+  const handleFileParsed = useCallback(
+    (parsed) => {
+      stopAllSpeech(true);
+      resetTranslationState();
+      setSkimMode('full');
+      setActivePresetId(null);
+      setActiveLibraryDocId(null);
+      setIsManualVoiceLocked(false);
+      setDocumentTitle(parsed.title);
+      setDocumentText(parsed.text);
+      setActiveTab('read');
+      setIsUploadModalOpen(false);
+
+      const wordCount = parsed.text.trim().split(/\s+/).filter(Boolean).length;
+      addToast(
+        `Extracted ${wordCount.toLocaleString()} words from ${parsed.fileName || parsed.title}`,
+        'success'
+      );
+
+      if (autoDetectLanguage) {
+        applyAutoVoiceSelection(parsed.text, true, true);
+      }
+    },
+    [stopAllSpeech, resetTranslationState, autoDetectLanguage, applyAutoVoiceSelection, addToast]
+  );
+
+  // Full-viewport drag-and-drop overlay for TXT, MD, PDF, DOCX
+  useEffect(() => {
+    const hasFiles = (e) =>
+      Array.from(e.dataTransfer?.types || []).includes('Files');
+
+    const handleDragEnter = (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepthRef.current += 1;
+      setIsGlobalDragging(true);
+    };
+
+    const handleDragOver = (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) {
+        e.dataTransfer.dropEffect = 'copy';
+      }
+    };
+
+    const handleDragLeave = (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+      if (dragDepthRef.current === 0) {
+        setIsGlobalDragging(false);
+      }
+    };
+
+    const handleDrop = async (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepthRef.current = 0;
+      setIsGlobalDragging(false);
+
+      const file = e.dataTransfer?.files?.[0];
+      if (!file) return;
+      try {
+        const parsed = await parseUploadedFile(file);
+        handleFileParsed(parsed);
+      } catch (err) {
+        addToast(err.message || 'Could not extract text from dropped file.', 'info', 4500);
+      }
+    };
+
+    window.addEventListener('dragenter', handleDragEnter);
+    window.addEventListener('dragover', handleDragOver);
+    window.addEventListener('dragleave', handleDragLeave);
+    window.addEventListener('drop', handleDrop);
+    return () => {
+      window.removeEventListener('dragenter', handleDragEnter);
+      window.removeEventListener('dragover', handleDragOver);
+      window.removeEventListener('dragleave', handleDragLeave);
+      window.removeEventListener('drop', handleDrop);
+    };
+  }, [handleFileParsed, addToast]);
+
+  const handleTextChange = (nextText) => {
+    if (status !== 'idle') {
+      stopAllSpeech(true);
+    }
+    resetTranslationState();
+    setActivePresetId(null);
+    setDocumentText(nextText);
+  };
+
+  const handleManualLanguageSelect = (langCode) => {
+    setIsManualVoiceLocked(true);
+    setFallbackNotice('');
+    selectLanguage(langCode);
+  };
+
+  const handleManualVoiceSelect = (voiceId) => {
+    setIsManualVoiceLocked(true);
+    setFallbackNotice('');
+    setSelectedVoiceId(voiceId);
+  };
+
+  const handleAutoMatchVoice = () => {
+    setIsManualVoiceLocked(false);
+    setAutoDetectLanguage(true);
+    applyAutoVoiceSelection(activeReadingText, true, true);
+  };
+
+  const handleToggleTranslationView = (nextIsTranslated) => {
+    if (nextIsTranslated && !translationResult?.translatedText) return;
+    stopAllSpeech(true);
+    setIsViewingTranslated(nextIsTranslated);
+    setIsManualVoiceLocked(false);
+    const targetLocale = nextIsTranslated
+      ? translationResult.targetLocale
+      : sourceLanguageInfo.locale;
+    const targetLabel = nextIsTranslated
+      ? translationResult.targetLabel
+      : sourceLanguageInfo.label;
+    const resolution = autoSelectVoiceForLocale(targetLocale, targetLabel);
+    setFallbackNotice(resolution.fallbackNotice || '');
+    if (resolution.voice) {
+      lastAnnouncedVoiceKeyRef.current = `${targetLocale}:${resolution.voice.id}`;
+    }
+  };
+
+  const handleChangeTranslationTarget = (nextCode) => {
+    setTranslationTarget(nextCode);
+    setTranslationError('');
+    if (nextCode === 'original' && isViewingTranslated) {
+      handleToggleTranslationView(false);
+    }
+  };
+
+  const handleCancelTranslation = () => {
+    if (translationAbortRef.current) {
+      translationAbortRef.current.abort();
+      translationAbortRef.current = null;
+    }
+    setIsTranslating(false);
+    setTranslationProgress({ completed: 0, total: 0 });
+  };
+
+  const handleTranslateDocument = async () => {
+    if (!documentText.trim()) return;
+    const targetOpt = TRANSLATION_TARGET_LANGUAGES.find(
+      (opt) => opt.code === translationTarget
+    );
+    if (!targetOpt || targetOpt.code === 'original') {
+      handleToggleTranslationView(false);
+      return;
+    }
+
+    if (translationAbortRef.current) {
+      translationAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    translationAbortRef.current = controller;
+
+    stopAllSpeech(true);
+    setIsTranslating(true);
+    setTranslationError('');
+    setTranslationProgress({ completed: 0, total: 0 });
+
+    const srcCode = normalizeTranslatorLangCode(sourceLanguageInfo.locale);
+
+    try {
+      const res = await translateDocumentText({
+        text: documentText,
+        sourceLanguage: srcCode,
+        targetLanguage: targetOpt.code,
+        signal: controller.signal,
+        onProgress: ({ completed, total }) => {
+          setTranslationProgress({ completed, total });
+        },
+      });
+
+      if (controller.signal.aborted) return;
+
+      setTranslationResult({
+        translatedText: res.translatedText,
+        targetCode: targetOpt.code,
+        targetLocale: targetOpt.locale,
+        targetLabel: targetOpt.label,
+        sourceLabel: sourceLanguageInfo.label,
+        sourceCode: srcCode,
+        engineLabel: res.engineLabel,
+      });
+      setIsViewingTranslated(true);
+      setActiveTab('read');
+
+      // Automatically select best matching TTS voice for the translated target language
+      setIsManualVoiceLocked(false);
+      const resolution = autoSelectVoiceForLocale(targetOpt.locale, targetOpt.label);
+      setFallbackNotice(resolution.fallbackNotice || '');
+      if (resolution.voice) {
+        lastAnnouncedVoiceKeyRef.current = `${targetOpt.locale}:${resolution.voice.id}`;
+        const vName = resolution.voice.displayName || resolution.voice.name || 'Browser Voice';
+        addToast(
+          `Translated to ${targetOpt.label} · Selected ${vName}`,
+          resolution.voice.engine === 'system' ? 'info' : 'ai'
+        );
+      } else {
+        addToast(`Translated to ${targetOpt.label}`, 'success');
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) {
+        return;
+      }
+      setTranslationError(err?.message || 'Translation failed. Please try again.');
+    } finally {
+      if (translationAbortRef.current === controller) {
+        translationAbortRef.current = null;
+      }
+      setIsTranslating(false);
+    }
+  };
+
+  const handleSaveToLibrary = async (explicitTitle) => {
+    if (!activeReadingText.trim()) return;
+    const titleToSave =
+      (typeof explicitTitle === 'string' && explicitTitle.trim()) ||
+      (isTranslatedViewActive
+        ? `${documentTitle.trim() || 'Untitled'} (${translationResult.targetLabel})`
+        : documentTitle.trim()) ||
+      'Untitled Document';
+
+    const { document: saved, source } = await saveLibraryDocument({
+      id: activeLibraryDocId,
+      title: titleToSave,
+      text: activeReadingText,
+      lastSentenceIndex: telemetry.activeSentenceIndex,
+      totalSentences: telemetry.totalSentences,
+      wordCount: documentData.totalWords,
+    });
+
+    setActiveLibraryDocId(saved.id);
+    setDocumentTitle(saved.title);
+    setStorageSource(source);
+
+    const { documents } = await fetchLibraryDocuments();
+    setLibraryDocs(documents);
+
+    addToast(`Saved "${saved.title}" to library`, 'success');
+    setJustSaved(true);
+    window.setTimeout(() => setJustSaved(false), 1800);
+  };
+
+  const handleStopSummaryPlayback = useCallback(() => {
+    stopAllSpeech(false);
+  }, [stopAllSpeech]);
+
+  const handleOpenLibraryDocument = (doc, autoResume = false) => {
+    stopAllSpeech(true);
+    resetTranslationState();
+    setSkimMode('full');
+    setActivePresetId(null);
+    setActiveLibraryDocId(doc.id);
+    setIsManualVoiceLocked(false);
+    setDocumentTitle(doc.title);
+    setDocumentText(doc.text);
+    setActiveTab('read');
+
+    if (autoDetectLanguage) {
+      applyAutoVoiceSelection(doc.text, true);
+    }
+
+    const resumeIndex = Math.max(0, doc.lastSentenceIndex || 0);
+    window.setTimeout(() => {
+      jumpToSentence(resumeIndex, autoResume);
+    }, 60);
+  };
+
+  const handleDeleteLibraryDocument = async (id) => {
+    const remaining = await deleteLibraryDocument(id);
+    setLibraryDocs(remaining);
+    if (activeLibraryDocId === id) {
+      setActiveLibraryDocId(null);
+    }
+  };
+
+  const handlePreviewVoice = () => {
+    previewVoice(rate, pitch, () => {
+      if (status === 'playing') {
+        stopAllSpeech(false);
+      }
+    });
+  };
+
+  // Precompute normalized speech chunks for audio export
+  const exportSpeechChunks = useMemo(() => {
+    return documentData.sentences
+      .map(
+        (s) =>
+          buildNormalizedSentenceSpeech(
+            s,
+            effectiveNormalizationSettings,
+            customDictionary,
+            effectiveAcronyms
+          ).speechText
+      )
+      .filter((txt) => txt.trim().length > 0);
+  }, [documentData.sentences, effectiveNormalizationSettings, customDictionary, effectiveAcronyms]);
+
+  const estimatedTotalMinutes = Math.max(
+    1,
+    Math.ceil(documentData.totalWords / (165 * Math.max(0.5, rate)))
+  );
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+      <Header
+        presets={DEMO_PRESETS}
+        activePresetId={activePresetId}
+        onSelectPreset={handleSelectPreset}
+        onOpenUpload={() => setIsUploadModalOpen(true)}
+        onOpenSummary={() => setIsSummaryOpen(true)}
+        onOpenDictionary={() => setIsDictionaryOpen(true)}
+        onOpenLibrary={() => setIsLibraryOpen(true)}
+        onOpenModels={() => setIsModelManagerOpen(true)}
+        onOpenShortcuts={() => setIsShortcutsOpen(true)}
+        libraryCount={libraryDocs.length}
+        dictionaryCount={customDictionary.length}
+        cachedPiperCount={cachedPiperList.length}
+        hasText={documentData.sentences.length > 0}
+      />
+
+      {/* Main Two-Column Workspace */}
+      <main className="mx-auto max-w-[1440px] px-4 py-6 pb-24 sm:px-6 md:pb-6">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,65%)_minmax(0,35%)] lg:items-start">
+          {/* Left Column (65%): Document Header, Tabs, Editor / Synchronized Reader */}
+          <section aria-label="Reading workspace" className="min-w-0 space-y-4">
+            {/* Document Title & Metadata Bar */}
+            <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-xs sm:px-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="truncate text-lg font-bold tracking-tight text-[#0F172A] sm:text-xl">
+                      {documentTitle || 'Untitled Document'}
+                    </h1>
+                    {normalizationSettings.enabled && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF2FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#4F46E5]">
+                        <Sparkles className="h-3 w-3" aria-hidden="true" />
+                        Smart Speech On
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[#64748B]">
+                    <span>{documentData.totalWords.toLocaleString()} words</span>
+                    <span aria-hidden="true">•</span>
+                    <span>{documentData.sentences.length} sentences</span>
+                    <span aria-hidden="true">•</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                      ~{estimatedTotalMinutes} min listen
+                    </span>
+                  </div>
+                </div>
+
+                {/* Read Aloud / Edit Text Tabs */}
+                <div
+                  role="tablist"
+                  aria-label="Document view mode"
+                  className="inline-flex rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-1"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'read'}
+                    onClick={() => setActiveTab('read')}
+                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition ${
+                      activeTab === 'read'
+                        ? 'bg-white text-[#4F46E5] shadow-xs'
+                        : 'text-[#64748B] hover:text-[#0F172A]'
+                    }`}
+                  >
+                    <BookOpenText className="h-3.5 w-3.5" aria-hidden="true" />
+                    Read Aloud
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'edit'}
+                    onClick={() => setActiveTab('edit')}
+                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition ${
+                      activeTab === 'edit'
+                        ? 'bg-white text-[#4F46E5] shadow-xs'
+                        : 'text-[#64748B] hover:text-[#0F172A]'
+                    }`}
+                  >
+                    <FilePenLine className="h-3.5 w-3.5" aria-hidden="true" />
+                    Edit Text
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Active Mode Stage */}
+            {activeTab === 'read' ? (
+              <ReaderStage
+                documentData={documentData}
+                telemetry={telemetry}
+                status={status}
+                accessibility={accessibility}
+                onWordClick={jumpToWord}
+                onProgressScrub={(sentenceIdx) =>
+                  jumpToSentence(sentenceIdx, status === 'playing')
+                }
+                onReadSelection={(snippet) => {
+                  speakCustomSnippet(snippet);
+                  addToast('Reading highlighted selection aloud', 'ai', 2200);
+                }}
+                onAddPronunciation={(term) => {
+                  setDictionaryPrefill(term);
+                  setIsDictionaryOpen(true);
+                }}
+                onAskAboutSelection={(snippet) => {
+                  setDoubtSelectionPrompt(snippet);
+                  setIsDoubtChatOpen(true);
+                }}
+                missingVoiceBanner={
+                  fallbackNotice && fallbackNotice.includes('Microsoft Edge')
+                    ? fallbackNotice
+                    : ''
+                }
+                skimMode={skimMode}
+                onChangeSkimMode={(nextMode) => {
+                  stopAllSpeech(false);
+                  setSkimMode(nextMode);
+                }}
+                flaggedSentences={flaggedSentences}
+                onToggleFlagSentence={toggleFlagSentence}
+                onPlayFlaggedOnly={() => {
+                  if (flaggedSentences.length === 0) return;
+                  setSkimMode('flagged');
+                  play({ skimModeOverride: 'flagged' });
+                }}
+                translationBanner={
+                  translationResult
+                    ? {
+                        hasTranslation: true,
+                        isViewingTranslated,
+                        sourceLabel: translationResult.sourceLabel,
+                        targetLabel: translationResult.targetLabel,
+                        engineLabel: translationResult.engineLabel,
+                        onToggleView: handleToggleTranslationView,
+                      }
+                    : null
+                }
+              />
+            ) : (
+              <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-xs sm:p-6">
+                <TextEditor
+                  title={documentTitle}
+                  onTitleChange={setDocumentTitle}
+                  text={documentText}
+                  onTextChange={handleTextChange}
+                  onFileParsed={handleFileParsed}
+                  onSwitchToReader={() => setActiveTab('read')}
+                  wordCount={documentData.totalWords}
+                  charCount={documentData.totalChars}
+                />
+              </div>
+            )}
+          </section>
+
+          {/* Right Column (35%, sticky): Controls */}
+          <div className="lg:sticky lg:top-20">
+            <ControlDock
+              playbackProps={{
+                isSupported: speechSupported && voicesSupported,
+                status,
+                isGeneratingAudio,
+                isSystemSpeechActive,
+                analyserNode,
+                speechError,
+                telemetry,
+                languages,
+                selectedLanguageCode,
+                onSelectLanguage: handleManualLanguageSelect,
+                voicesForSelectedLanguage,
+                selectedVoice,
+                selectedVoiceId,
+                onSelectVoice: handleManualVoiceSelect,
+                onSwitchToSystemFallback: switchToSystemFallback,
+                autoDetectLanguage,
+                onToggleAutoDetectLanguage: (checked) => {
+                  setAutoDetectLanguage(checked);
+                  if (checked) {
+                    setIsManualVoiceLocked(false);
+                    applyAutoVoiceSelection(activeReadingText, true);
+                  }
+                },
+                autoSwitchParagraphVoice,
+                onToggleAutoSwitchParagraphVoice: setAutoSwitchParagraphVoice,
+                detectionInfo,
+                isManualVoiceLocked,
+                onAutoMatchVoice: handleAutoMatchVoice,
+                voiceRuntimeStatus,
+                downloadProgress,
+                activeDownloadKey,
+                onCancelDownload: cancelActiveDownload,
+                onDownloadSelectedModel: downloadVoiceModel,
+                modelActionError,
+                onOpenModelManager: () => setIsModelManagerOpen(true),
+                onPreviewVoice: handlePreviewVoice,
+                isPreviewing,
+                rate,
+                onRateChange: setRate,
+                pitch,
+                onPitchChange: setPitch,
+                sentenceDelayMs,
+                onSentenceDelayChange: setSentenceDelayMs,
+                onTogglePlayPause: togglePlayPause,
+                onStop: stop,
+                onPrevSentence: prevSentence,
+                onNextSentence: nextSentence,
+                onPrevParagraph: prevParagraph,
+                onNextParagraph: nextParagraph,
+                hasText: documentData.sentences.length > 0,
+                translationProps: {
+                  sourceLabel: sourceLanguageInfo.label,
+                  sourceCode: normalizeTranslatorLangCode(sourceLanguageInfo.locale),
+                  targetCode: translationTarget,
+                  onChangeTarget: handleChangeTranslationTarget,
+                  onTranslate: handleTranslateDocument,
+                  onCancelTranslate: handleCancelTranslation,
+                  isTranslating,
+                  progress: translationProgress,
+                  error: translationError,
+                  hasTranslation: Boolean(translationResult),
+                  isViewingTranslated,
+                  targetLabel: translationResult?.targetLabel || '',
+                  onToggleView: handleToggleTranslationView,
+                },
+              }}
+              normalizationSettings={effectiveNormalizationSettings}
+              onNormalizationChange={setNormalizationSettings}
+              onOpenDictionary={() => {
+                setDictionaryPrefill('');
+                setIsDictionaryOpen(true);
+              }}
+              dictionaryCount={customDictionary.length}
+              previewSentence={
+                documentData.sentences[telemetry.activeSentenceIndex] ||
+                documentData.sentences[0] ||
+                null
+              }
+              customDictionary={customDictionary}
+              acronyms={effectiveAcronyms}
+              accessibility={accessibility}
+              onAccessibilityChange={setAccessibility}
+              onSaveToLibrary={() => handleSaveToLibrary()}
+              onOpenExport={() => setIsExportOpen(true)}
+              hasText={documentData.sentences.length > 0}
+              justSaved={justSaved}
+            />
+          </div>
+        </div>
+      </main>
+
+      {/* Quick Upload Modal */}
+      {isUploadModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="upload-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-4">
+              <div>
+                <h2
+                  id="upload-modal-title"
+                  className="text-base font-semibold text-[#0F172A]"
+                >
+                  Import Document
+                </h2>
+                <p className="text-xs text-[#64748B]">
+                  Extract readable text locally from TXT, MD, PDF, or DOCX files.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsUploadModalOpen(false)}
+                aria-label="Close Upload Dialog"
+                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-5">
+              <UploadZone onFileParsed={handleFileParsed} />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pronunciation Dictionary & Acronyms Modal */}
+      <PronunciationModal
+        isOpen={isDictionaryOpen}
+        onClose={() => {
+          setIsDictionaryOpen(false);
+          setDictionaryPrefill('');
+        }}
+        dictionary={customDictionary}
+        onChangeDictionary={setCustomDictionary}
+        acronyms={acronyms}
+        onChangeAcronyms={setAcronyms}
+        prefillTerm={dictionaryPrefill}
+        onRuleAdded={(term, pronunciation) =>
+          addToast(`Pronunciation rule added: "${term}" → "${pronunciation}"`, 'success')
+        }
+      />
+
+      {/* Saved Reading Library Drawer */}
+      <LibraryDrawer
+        isOpen={isLibraryOpen}
+        onClose={() => setIsLibraryOpen(false)}
+        documents={libraryDocs}
+        storageSource={storageSource}
+        activeDocumentId={activeLibraryDocId}
+        currentTitle={documentTitle}
+        currentWordCount={documentData.totalWords}
+        onSaveCurrent={handleSaveToLibrary}
+        onOpenDocument={handleOpenLibraryDocument}
+        onDeleteDocument={handleDeleteLibraryDocument}
+      />
+
+      {/* Keyboard Shortcuts Modal */}
+      <ShortcutsModal
+        isOpen={isShortcutsOpen}
+        onClose={() => setIsShortcutsOpen(false)}
+      />
+
+      {/* Audio Export Modal */}
+      <ExportModal
+        isOpen={isExportOpen}
+        onClose={() => setIsExportOpen(false)}
+        documentTitle={
+          isTranslatedViewActive
+            ? `${documentTitle} (${translationResult.targetLabel})`
+            : documentTitle
+        }
+        speechChunks={exportSpeechChunks}
+        selectedVoice={selectedVoice}
+        piperVoices={piperVoices}
+        detectedLanguageLocale={detectedLanguage?.locale || 'en-US'}
+        rate={rate}
+        pitch={pitch}
+        sentenceDelayMs={sentenceDelayMs}
+        onStopActivePlayback={() => stopAllSpeech(false)}
+      />
+
+      {/* Two-Tier Client-Side Piper Voices & Storage Modal */}
+      <ModelManagerModal
+        isOpen={isModelManagerOpen}
+        onClose={() => setIsModelManagerOpen(false)}
+        systemVoiceCount={systemVoiceCount}
+        wasmSupported={wasmSupported}
+        cachedPiperList={cachedPiperList}
+        downloadProgress={downloadProgress}
+        modelActionError={modelActionError}
+        selectedVoice={selectedVoice}
+        onDownloadVoice={downloadVoiceModel}
+        onRemovePiperModel={removePiperModel}
+        onClearAllModels={clearAllModels}
+      />
+
+      {/* Full-Viewport File Drag & Drop Overlay */}
+      {isGlobalDragging && (
+        <div
+          aria-live="polite"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-indigo-950/60 p-6 backdrop-blur-sm transition-opacity"
+        >
+          <div className="flex max-w-md flex-col items-center rounded-3xl border-2 border-dashed border-indigo-300 bg-white/95 px-8 py-10 text-center shadow-2xl">
+            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-[#4F46E5] shadow-sm">
+              <Upload className="h-7 w-7" />
+            </div>
+            <p className="text-base font-bold text-[#0F172A]">
+              Drop your PDF, DOCX, TXT, or MD file to read aloud
+            </p>
+            <p className="mt-1.5 text-xs text-[#64748B]">
+              Text is extracted locally in your browser — nothing is uploaded to a server.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Sticky Bottom Quick Player (< 768px) */}
+      <MobilePlayerBar
+        status={status}
+        isGeneratingAudio={isGeneratingAudio}
+        rate={rate}
+        onRateChange={setRate}
+        onTogglePlayPause={togglePlayPause}
+        onPrevSentence={prevSentence}
+        onNextSentence={nextSentence}
+        hasText={documentData.sentences.length > 0}
+        onJumpToControls={() => {
+          document.getElementById('control-dock')?.scrollIntoView({ behavior: 'smooth' });
+        }}
+      />
+
+      {/* Floating "Ask Doubts" AI Tutor Launcher */}
+      <button
+        type="button"
+        onClick={() => setIsDoubtChatOpen(true)}
+        aria-label="Open Ask Doubts AI Tutor"
+        className="fixed right-4 bottom-20 z-40 inline-flex min-h-12 items-center gap-2 rounded-full bg-[#4F46E5] px-4 py-2.5 text-sm font-semibold text-white shadow-lg ring-2 ring-white transition hover:bg-[#4338CA] active:scale-95 md:bottom-5"
+      >
+        <MessageSquareText className="h-4 w-4" aria-hidden="true" />
+        <span>Ask Doubts</span>
+      </button>
+
+      {/* Document Summarizer Modal */}
+      <SummaryModal
+        isOpen={isSummaryOpen}
+        onClose={() => setIsSummaryOpen(false)}
+        documentTitle={
+          isTranslatedViewActive
+            ? `${documentTitle} (${translationResult.targetLabel})`
+            : documentTitle
+        }
+        activeText={activeReadingText}
+        activeLocale={detectedLanguage?.locale || selectedLanguageCode || 'en-US'}
+        resolveVoiceForLocale={resolveVoiceForLocale}
+        onReadSummaryAloud={(opts) => {
+          if (opts?.targetLocale) {
+            autoSelectVoiceForLocale(opts.targetLocale);
+          }
+          readSummaryAloud(opts);
+        }}
+        onStopSummaryPlayback={handleStopSummaryPlayback}
+        onLoadSummaryIntoReader={(summaryText, targetLoc) => {
+          handleTextChange(summaryText);
+          setDocumentTitle(`Summary — ${documentTitle || 'Document'}`);
+          setActiveTab('read');
+          if (targetLoc) {
+            autoSelectVoiceForLocale(targetLoc);
+          }
+        }}
+      />
+
+      {/* Ask Doubts AI Tutor Drawer */}
+      <DoubtChatDrawer
+        isOpen={isDoubtChatOpen}
+        onClose={() => setIsDoubtChatOpen(false)}
+        documentTitle={
+          isTranslatedViewActive
+            ? `${documentTitle} (${translationResult.targetLabel})`
+            : documentTitle
+        }
+        activeText={activeReadingText}
+        activeLocale={detectedLanguage?.locale || selectedLanguageCode || 'en-US'}
+        initialSelectionPrompt={doubtSelectionPrompt}
+        onConsumeInitialSelectionPrompt={() => setDoubtSelectionPrompt('')}
+        onSpeakReply={(replyText) => {
+          speakCustomSnippet(replyText);
+        }}
+        onStopSpeech={() => stopAllSpeech(false)}
+        isSpeechPlaying={status === 'playing'}
+        onJumpToParagraph={(paragraphIndex) => {
+          const firstSentence = documentData.sentences.find(
+            (s) => s.paragraphIndex === paragraphIndex
+          );
+          if (firstSentence) {
+            setActiveTab('read');
+            setIsDoubtChatOpen(false);
+            window.setTimeout(() => {
+              jumpToSentence(firstSentence.index, false);
+            }, 60);
+          }
+        }}
+      />
+
+      {/* Subtle Toast Notifications */}
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  );
+}
