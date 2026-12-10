@@ -44,41 +44,112 @@ function encodePcmToWavBlob(samples, sampleRate) {
 }
 
 const PIPER_SYNTH_TIMEOUT_MS = 4000;
-const SYSTEM_START_WATCHDOG_MS = 4000;
+const SYSTEM_START_WATCHDOG_MS = 3000;
+
+const SENTENCE_SCRIPT_RANGES = [
+  { locale: 'kn-IN', label: 'Kannada', regex: /[\u0C80-\u0CFF]/g },
+  { locale: 'hi-IN', label: 'Hindi', regex: /[\u0900-\u097F]/g },
+  { locale: 'ta-IN', label: 'Tamil', regex: /[\u0B80-\u0BFF]/g },
+  { locale: 'te-IN', label: 'Telugu', regex: /[\u0C00-\u0C7F]/g },
+  { locale: 'ml-IN', label: 'Malayalam', regex: /[\u0D00-\u0D7F]/g },
+  { locale: 'bn-IN', label: 'Bengali', regex: /[\u0980-\u09FF]/g },
+  { locale: 'gu-IN', label: 'Gujarati', regex: /[\u0A80-\u0AFF]/g },
+  { locale: 'pa-IN', label: 'Punjabi', regex: /[\u0A00-\u0A7F]/g },
+  { locale: 'ar-JO', label: 'Arabic', regex: /[\u0600-\u06FF]/g },
+  { locale: 'zh-CN', label: 'Chinese', regex: /[\u4E00-\u9FFF]/g },
+  { locale: 'ru-RU', label: 'Russian', regex: /[\u0400-\u04FF]/g },
+];
+
+function detectSentenceScript(sentenceText, fallbackParagraphText = '') {
+  const raw = (sentenceText || '').trim();
+  const hasLetters = /[\p{L}]/u.test(raw);
+  const textToCheck = hasLetters ? raw : fallbackParagraphText || raw;
+  if (!textToCheck) return null;
+
+  let topScript = null;
+  let topCount = 0;
+  for (const rule of SENTENCE_SCRIPT_RANGES) {
+    const m = textToCheck.match(rule.regex);
+    const count = m ? m.length : 0;
+    if (count > topCount) {
+      topCount = count;
+      topScript = rule;
+    }
+  }
+
+  const latinCount = (textToCheck.match(/[A-Za-z\u00C0-\u024F]/g) || []).length;
+  // Route sentence directly to non-Latin regional script if >= 3 script chars and either
+  // dominant or meaningful compared to Latin wrapper words (e.g. "Note: ಕನ್ನಡ...")
+  if (topScript && topCount >= 3 && (topCount >= latinCount || latinCount < 16)) {
+    return {
+      locale: topScript.locale,
+      label: topScript.label,
+      confidence: 0.95,
+    };
+  }
+
+  return detectTextLanguage(textToCheck);
+}
 
 function sanitizeSpeechTextPreservingOffsets(text = '') {
   return String(text || '').replace(/[#*`]+/g, (m) => ' '.repeat(m.length));
 }
 
+function rankSystemVoicesForTarget(voices, targetLocale) {
+  const targetLower = (targetLocale || '').toLowerCase().replace('_', '-');
+  const targetBase = targetLower.split('-')[0];
+  return [...voices].sort((a, b) => {
+    const rank = (v) => {
+      const n = (v.name || '').toLowerCase();
+      const vLang = (v.lang || '').toLowerCase().replace('_', '-');
+      let s = 0;
+      if (vLang === targetLower) s += 140;
+      else if (vLang.split('-')[0] === targetBase) s += 65;
+      if (n.includes('natural')) s += 300;
+      if (n.includes('neural')) s += 260;
+      if (n.includes('online')) s += 220;
+      if (n.includes('google')) s += 40;
+      if (n.includes('microsoft')) s += 30;
+      if (v.localService) s += 10;
+      if (v.default) s += 5;
+      return s;
+    };
+    return rank(b) - rank(a);
+  });
+}
+
 export function bindUtteranceVoiceAndLang(utterance, voiceObj, fallbackLocale = 'en-US') {
   const targetLocale = voiceObj?.languageCode || fallbackLocale || 'en-US';
-  const targetBase = targetLocale.toLowerCase().replace('_', '-').split('-')[0];
+  const targetLower = targetLocale.toLowerCase().replace('_', '-');
+  const targetBase = targetLower.split('-')[0];
   let rawSysVoice =
     voiceObj?.engine === 'system' && voiceObj.rawVoice ? voiceObj.rawVoice : null;
 
-  if (!rawSysVoice && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    const liveVoices = window.speechSynthesis.getVoices?.() || [];
+  const liveVoices =
+    typeof window !== 'undefined' && 'speechSynthesis' in window
+      ? window.speechSynthesis.getVoices?.() || []
+      : [];
+
+  const matchedVoiceBasePre = (rawSysVoice?.lang || '')
+    .toLowerCase()
+    .replace('_', '-')
+    .split('-')[0];
+  if (rawSysVoice && matchedVoiceBasePre !== targetBase) {
+    rawSysVoice = null;
+  }
+
+  if (!rawSysVoice && liveVoices.length > 0) {
     const matching = liveVoices.filter((v) => {
       const langNorm = (v.lang || '').toLowerCase().replace('_', '-');
-      return langNorm === targetLocale.toLowerCase() || langNorm.split('-')[0] === targetBase;
+      return langNorm === targetLower || langNorm.split('-')[0] === targetBase;
     });
     if (matching.length > 0) {
-      rawSysVoice = [...matching].sort((a, b) => {
-        const rank = (v) => {
-          const n = (v.name || '').toLowerCase();
-          let s = (v.lang || '').toLowerCase() === targetLocale.toLowerCase() ? 120 : 50;
-          if (n.includes('natural')) s += 300;
-          if (n.includes('neural')) s += 260;
-          if (n.includes('online')) s += 220;
-          return s;
-        };
-        return rank(b) - rank(a);
-      })[0];
+      rawSysVoice = rankSystemVoicesForTarget(matching, targetLocale)[0];
     }
   }
 
-  // Root-cause guard: never bind an English SpeechSynthesisVoice object when target language differs,
-  // because Chromium ignores utterance.lang if utterance.voice points to another locale's voice.
+  // Root-cause guard: never bind a mismatched SpeechSynthesisVoice object or pass an
+  // unsupported non-English utterance.lang without an installed voice (Chrome/Edge may drop onend).
   const matchedVoiceBase = (rawSysVoice?.lang || '')
     .toLowerCase()
     .replace('_', '-')
@@ -86,11 +157,34 @@ export function bindUtteranceVoiceAndLang(utterance, voiceObj, fallbackLocale = 
 
   if (rawSysVoice && matchedVoiceBase === targetBase) {
     utterance.voice = rawSysVoice;
-    utterance.lang = targetLocale || rawSysVoice.lang;
-  } else {
-    utterance.voice = null;
-    utterance.lang = targetLocale;
+    utterance.lang = rawSysVoice.lang || targetLocale;
+    return { matchedNativeVoice: true, targetLocale, voice: rawSysVoice };
   }
+
+  if (liveVoices.length > 0) {
+    const isIndic = ['kn', 'hi', 'ta', 'te', 'ml', 'bn', 'gu', 'pa'].includes(targetBase);
+    const fallbackPref = isIndic ? 'en-in' : 'en-us';
+    const fallbackVoice =
+      rankSystemVoicesForTarget(
+        liveVoices.filter((v) => (v.lang || '').toLowerCase().startsWith('en')),
+        fallbackPref
+      )[0] ||
+      liveVoices.find((v) => v.localService && v.default) ||
+      liveVoices.find((v) => v.localService) ||
+      liveVoices[0];
+
+    utterance.voice = fallbackVoice;
+    utterance.lang = fallbackVoice.lang || 'en-US';
+    return { matchedNativeVoice: false, targetLocale, voice: fallbackVoice };
+  }
+
+  utterance.voice = null;
+  utterance.lang = targetBase === 'en' ? targetLocale : 'en-US';
+  return {
+    matchedNativeVoice: targetBase === 'en',
+    targetLocale,
+    voice: null,
+  };
 }
 
 function isHeadingSentence(sentence, paragraph) {
@@ -224,6 +318,7 @@ export function useSpeechEngine({
   const activeSentenceRef = useRef(activeSentenceIndex);
   const activeLocalWordRef = useRef(activeLocalWordIndex);
   const suppressNextVoiceRestartRef = useRef(false);
+  const notifiedMissingLocalesRef = useRef(new Set());
 
   // Web Audio & HTMLAudio fallback refs
   const audioCtxRef = useRef(null);
@@ -550,20 +645,18 @@ export function useSpeechEngine({
     const baseLocale = baseVoice?.languageCode || cfg.activeLocale || 'en-US';
 
     if (!cfg.autoSwitchParagraphVoice || !cfg.resolveVoiceForLocale) {
-      return { voiceObj: baseVoice, sentenceLocale: baseLocale };
+      return { voiceObj: baseVoice, sentenceLocale: baseLocale, detectedLabel: '' };
     }
     const sentence = cfg.sentences?.[sentenceIdx];
     if (!sentence) {
-      return { voiceObj: baseVoice, sentenceLocale: baseLocale };
+      return { voiceObj: baseVoice, sentenceLocale: baseLocale, detectedLabel: '' };
     }
     const para = cfg.paragraphs?.find((p) => p.index === sentence.paragraphIndex);
-    const hasSentenceLetters = /[\p{L}]/u.test(sentence.text || '');
-    const textForDetection = hasSentenceLetters ? sentence.text : para?.rawText || sentence.text;
-    if (!textForDetection) {
-      return { voiceObj: baseVoice, sentenceLocale: baseLocale };
+    const detected = detectSentenceScript(sentence.text, para?.rawText || '');
+    if (!detected) {
+      return { voiceObj: baseVoice, sentenceLocale: baseLocale, detectedLabel: '' };
     }
 
-    const detected = detectTextLanguage(textForDetection);
     const detectedBase = (detected.locale || '').toLowerCase().replace('_', '-').split('-')[0];
     const baseLang = baseLocale.toLowerCase().replace('_', '-').split('-')[0];
 
@@ -573,17 +666,22 @@ export function useSpeechEngine({
         return {
           voiceObj: resolved.voice,
           sentenceLocale: resolved.voice.languageCode || detected.locale,
+          detectedLabel: detected.label || '',
         };
       }
-      // Never force an unrelated primary voice (e.g. English) onto another script's sentence;
-      // pass voiceObj = null + sentenceLocale so SpeechSynthesis binds utterance.lang accurately.
+      // Never force an unrelated primary voice (e.g. English) onto another script's sentence
       return {
         voiceObj: null,
         sentenceLocale: detected.locale,
+        detectedLabel: detected.label || '',
       };
     }
 
-    return { voiceObj: baseVoice, sentenceLocale: baseLocale };
+    return {
+      voiceObj: baseVoice,
+      sentenceLocale: baseLocale,
+      detectedLabel: detected.label || '',
+    };
   }, []);
 
   const speakViaSystemBrowser = useCallback(
@@ -593,6 +691,7 @@ export function useSpeechEngine({
       targetIdx,
       voiceObj,
       targetLocaleOverride,
+      detectedLabel,
       mySession,
       speakNextFn,
     }) => {
@@ -618,12 +717,30 @@ export function useSpeechEngine({
       }
 
       setIsSystemSpeechActive(true);
+      const effectiveTargetLocale = targetLocaleOverride || configRef.current.activeLocale;
       const utterance = new SpeechSynthesisUtterance(cleanedSpeech);
-      bindUtteranceVoiceAndLang(
-        utterance,
-        voiceObj,
-        targetLocaleOverride || configRef.current.activeLocale
-      );
+      const binding = bindUtteranceVoiceAndLang(utterance, voiceObj, effectiveTargetLocale);
+
+      if (!binding.matchedNativeVoice) {
+        const missingBase = (effectiveTargetLocale || '').toLowerCase().split('-')[0];
+        if (missingBase && !notifiedMissingLocalesRef.current.has(missingBase)) {
+          notifiedMissingLocalesRef.current.add(missingBase);
+          const friendly =
+            detectedLabel ||
+            (missingBase === 'kn'
+              ? 'Kannada'
+              : missingBase === 'hi'
+                ? 'Hindi'
+                : missingBase === 'ta'
+                  ? 'Tamil'
+                  : missingBase === 'te'
+                    ? 'Telugu'
+                    : effectiveTargetLocale);
+          configRef.current.onVoiceFallback?.(
+            `${friendly} OS speech pack not installed in this browser — using fallback voice`
+          );
+        }
+      }
 
       utterance.rate = configRef.current.rate;
       utterance.pitch = configRef.current.pitch;
@@ -632,6 +749,9 @@ export function useSpeechEngine({
       utteranceRef.current = utterance;
       boundarySeenRef.current = false;
       let started = false;
+      let startedAt = 0;
+      let silentTicks = 0;
+      let settled = false;
 
       const charsPerSec = 14.5 * Math.max(0.5, configRef.current.rate);
       const estimatedDurationMs = Math.max(450, (cleanedSpeech.length / charsPerSec) * 1000);
@@ -645,13 +765,41 @@ export function useSpeechEngine({
         }
       };
 
+      const advanceToNextSentence = (reasonMsg = null) => {
+        if (settled || sessionIdRef.current !== mySession) return;
+        settled = true;
+        clearTimers();
+        setIsGeneratingAudio(false);
+        if (reasonMsg) {
+          configRef.current.onVoiceFallback?.(reasonMsg);
+        }
+
+        const nextIdx = findEligibleSentenceIndex(targetIdx + 1, 1);
+        if (nextIdx < 0 || nextIdx >= configRef.current.sentences.length) {
+          setIsSystemSpeechActive(false);
+          setStatus('idle');
+          setActiveLocalWordIndex(-1);
+          return;
+        }
+
+        const delay = configRef.current.sentenceDelayMs || 0;
+        if (delay > 0) {
+          delayTimerRef.current = window.setTimeout(() => {
+            if (sessionIdRef.current !== mySession || statusRef.current !== 'playing') return;
+            speakNextFn(nextIdx, 0);
+          }, delay);
+        } else {
+          speakNextFn(nextIdx, 0);
+        }
+      };
+
       const startFallbackTimer = () => {
         if (fallbackTimerRef.current) {
           window.clearInterval(fallbackTimerRef.current);
         }
         lastTickAt = Date.now();
         fallbackTimerRef.current = window.setInterval(() => {
-          if (sessionIdRef.current !== mySession) {
+          if (settled || sessionIdRef.current !== mySession) {
             clearTimers();
             return;
           }
@@ -659,6 +807,26 @@ export function useSpeechEngine({
             lastTickAt = Date.now();
             return;
           }
+
+          // Detect silent Chromium/Edge onend drop cleanly once speaking stops after onstart
+          if (started && !window.speechSynthesis.paused) {
+            const synthBusy =
+              Boolean(window.speechSynthesis.speaking) || Boolean(window.speechSynthesis.pending);
+            if (!synthBusy && Date.now() - startedAt > 500) {
+              silentTicks += 1;
+              if (silentTicks >= 6) {
+                advanceToNextSentence();
+                return;
+              }
+            } else {
+              silentTicks = 0;
+            }
+            if (Date.now() - startedAt > estimatedDurationMs + 5000 && !synthBusy) {
+              advanceToNextSentence();
+              return;
+            }
+          }
+
           if (boundarySeenRef.current || activeSpans.length === 0) {
             return;
           }
@@ -677,8 +845,12 @@ export function useSpeechEngine({
 
       const attachHandlers = (utt) => {
         utt.onstart = () => {
-          if (sessionIdRef.current !== mySession) return;
-          started = true;
+          if (settled || sessionIdRef.current !== mySession) return;
+          if (!started) {
+            started = true;
+            startedAt = Date.now();
+          }
+          silentTicks = 0;
           clearWatchdog();
           setIsGeneratingAudio(false);
           setStatus('playing');
@@ -700,13 +872,15 @@ export function useSpeechEngine({
         };
 
         utt.onboundary = (event) => {
-          if (sessionIdRef.current !== mySession) return;
+          if (settled || sessionIdRef.current !== mySession) return;
           if (!started) {
             started = true;
+            startedAt = Date.now();
             clearWatchdog();
             setIsGeneratingAudio(false);
             setStatus('playing');
           }
+          silentTicks = 0;
           if (typeof event.charIndex === 'number') {
             boundarySeenRef.current = true;
             const matchedSpan = resolveWordFromCharIndex(activeSpans, event.charIndex);
@@ -717,41 +891,16 @@ export function useSpeechEngine({
         };
 
         utt.onend = () => {
-          if (sessionIdRef.current !== mySession) return;
-          clearTimers();
-          setIsGeneratingAudio(false);
-
-          const nextIdx = findEligibleSentenceIndex(targetIdx + 1, 1);
-          if (nextIdx < 0 || nextIdx >= configRef.current.sentences.length) {
-            setIsSystemSpeechActive(false);
-            setStatus('idle');
-            setActiveLocalWordIndex(-1);
-            return;
-          }
-
-          const delay = configRef.current.sentenceDelayMs || 0;
-          if (delay > 0) {
-            delayTimerRef.current = window.setTimeout(() => {
-              if (sessionIdRef.current !== mySession || statusRef.current !== 'playing') return;
-              speakNextFn(nextIdx, 0);
-            }, delay);
-          } else {
-            speakNextFn(nextIdx, 0);
-          }
+          advanceToNextSentence();
         };
 
         utt.onerror = (event) => {
-          if (sessionIdRef.current !== mySession) return;
+          if (settled || sessionIdRef.current !== mySession) return;
           if (event.error === 'interrupted' || event.error === 'canceled') {
             return;
           }
-          clearTimers();
-          setIsGeneratingAudio(false);
-          setIsSystemSpeechActive(false);
-          setStatus('idle');
-          setActiveLocalWordIndex(-1);
-          setSpeechError(
-            `Browser speech synthesis encountered an issue (${event.error || 'unknown error'}).`
+          advanceToNextSentence(
+            `Skipped unavailable speech segment (${event.error || 'synthesis error'}) — continuing playback.`
           );
         };
       };
@@ -759,7 +908,7 @@ export function useSpeechEngine({
       attachHandlers(utterance);
 
       const triggerLocalVoiceFallback = () => {
-        if (sessionIdRef.current !== mySession || started) return;
+        if (settled || sessionIdRef.current !== mySession || started) return;
         window.speechSynthesis.cancel();
         setIsGeneratingAudio(false);
 
@@ -781,36 +930,26 @@ export function useSpeechEngine({
           attachHandlers(retryUtt);
 
           configRef.current.onVoiceFallback?.(
-            'Voice timed out — switched to instant default Browser/OS voice.'
+            'Voice timed out — switched to default Browser/OS voice.'
           );
 
           speakDelayTimerRef.current = window.setTimeout(() => {
-            if (sessionIdRef.current !== mySession) return;
+            if (settled || sessionIdRef.current !== mySession) return;
             window.speechSynthesis.speak(retryUtt);
             synthWatchdogRef.current = window.setTimeout(() => {
-              if (sessionIdRef.current !== mySession || started) return;
-              clearTimers();
+              if (settled || sessionIdRef.current !== mySession || started) return;
               window.speechSynthesis.cancel();
-              setIsGeneratingAudio(false);
-              setIsSystemSpeechActive(false);
-              setStatus('idle');
-              setActiveLocalWordIndex(-1);
+              advanceToNextSentence('Fallback voice timed out — advancing to next sentence.');
             }, 2500);
           }, 50);
           return;
         }
 
-        clearTimers();
-        setIsSystemSpeechActive(false);
-        setStatus('idle');
-        setActiveLocalWordIndex(-1);
-        configRef.current.onVoiceFallback?.(
-          'Browser speech engine did not start within 4s — playback reset.'
-        );
+        advanceToNextSentence('Browser voice did not start within 3s — advancing to next sentence.');
       };
 
       const dispatchSpeak = () => {
-        if (sessionIdRef.current !== mySession) return;
+        if (settled || sessionIdRef.current !== mySession) return;
         if (window.speechSynthesis.paused) {
           window.speechSynthesis.resume();
         }
@@ -959,10 +1098,11 @@ export function useSpeechEngine({
       }
 
       const { targetIdx, speechToSpeak, activeSpans, initialWordIdx } = slice;
-      const { voiceObj, sentenceLocale } = voiceOverride
+      const { voiceObj, sentenceLocale, detectedLabel } = voiceOverride
         ? {
             voiceObj: voiceOverride,
             sentenceLocale: voiceOverride.languageCode || cfg.activeLocale,
+            detectedLabel: '',
           }
         : resolveSentenceVoice(targetIdx);
 
@@ -1006,6 +1146,7 @@ export function useSpeechEngine({
             targetIdx,
             voiceObj: fallbackVoice,
             targetLocaleOverride: sentenceLocale,
+            detectedLabel,
             mySession,
             speakNextFn: speakSentenceAt,
           });
@@ -1116,6 +1257,7 @@ export function useSpeechEngine({
               targetIdx,
               voiceObj: fallbackVoice,
               targetLocaleOverride: sentenceLocale,
+              detectedLabel,
               mySession,
               speakNextFn: speakSentenceAt,
             });
@@ -1136,6 +1278,7 @@ export function useSpeechEngine({
         targetIdx,
         voiceObj,
         targetLocaleOverride: sentenceLocale,
+        detectedLabel,
         mySession,
         speakNextFn: speakSentenceAt,
       });
@@ -1157,6 +1300,7 @@ export function useSpeechEngine({
 
   const play = useCallback((options = {}) => {
     unlockAudioContext();
+    notifiedMissingLocalesRef.current.clear();
     if (options?.skimModeOverride) {
       configRef.current.skimMode = options.skimModeOverride;
     }

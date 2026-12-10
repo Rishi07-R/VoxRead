@@ -262,12 +262,14 @@ export function selectBestVoiceForLocale(
   }
 
   // 3. No native OS voice or cached Piper voice installed for target locale:
-  // Fall back safely to best local/default Browser/OS voice (never an uncached Piper download)
+  // Fall back safely to best Indian English (for Indic scripts) or local/default Browser/OS voice
   // and notify clearly so playback starts immediately without hanging.
   const langDisplay = (detectedLabel || getFriendlyLanguageLabel(normalizedLocale)).replace(/\s*\([^)]*\)$/, '');
   const allSystemVoices = realPool.filter((v) => v.engine === 'system');
+  const isIndicTarget = ['kn', 'hi', 'ta', 'te', 'ml', 'bn', 'gu', 'pa'].includes(targetBase);
+  const fallbackPrefLocale = isIndicTarget ? 'en-in' : 'en-us';
   const bestDefaultSystem = pickBest(allSystemVoices, (v) =>
-    scoreSystemCandidate(v, 'en-us')
+    scoreSystemCandidate(v, fallbackPrefLocale)
   );
 
   if (bestDefaultSystem) {
@@ -277,7 +279,7 @@ export function selectBestVoiceForLocale(
       matched: false,
       missingNativeVoice: true,
       matchTier: 'tier1-default-fallback',
-      fallbackNotice: `No native ${langDisplay} voice installed in this browser—using default voice`,
+      fallbackNotice: `${langDisplay} OS speech pack not installed in this browser — using fallback voice`,
     };
   }
 
