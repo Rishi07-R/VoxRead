@@ -179,9 +179,16 @@ async function ensureSession(voiceMeta, requestId) {
 }
 
 async function phonemizeText(text, espeakVoice) {
-  const input = JSON.stringify([{ text: text.trim() }]);
+  const cleaned = String(text || '')
+    .replace(/[#*`]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return [];
+
+  const input = JSON.stringify([{ text: cleaned }]);
   return new Promise((resolve, reject) => {
     let settled = false;
+    let lastErrMsg = '';
     createPiperPhonemize({
       print: (data) => {
         if (settled) return;
@@ -195,10 +202,7 @@ async function phonemizeText(text, espeakVoice) {
         }
       },
       printErr: (msg) => {
-        if (!settled && msg && msg.toLowerCase().includes('error')) {
-          settled = true;
-          reject(new Error(msg));
-        }
+        if (msg) lastErrMsg = String(msg);
       },
       locateFile: (url) => {
         if (url.endsWith('.wasm')) return `${PIPER_PHONEMIZE_WASM_BASE}.wasm`;
@@ -215,6 +219,14 @@ async function phonemizeText(text, espeakVoice) {
           '--espeak_data',
           '/espeak-ng-data',
         ]);
+        if (!settled) {
+          settled = true;
+          if (lastErrMsg && lastErrMsg.toLowerCase().includes('fatal')) {
+            reject(new Error(lastErrMsg));
+          } else {
+            resolve([]);
+          }
+        }
       })
       .catch((err) => {
         if (!settled) {

@@ -25,6 +25,8 @@ export default function ExportModal({
   selectedVoice,
   piperVoices = [],
   detectedLanguageLocale = 'en-US',
+  isMixedScript = false,
+  autoSwitchLanguage = true,
   rate,
   pitch,
   sentenceDelayMs,
@@ -51,19 +53,31 @@ export default function ExportModal({
     [selectedVoice, piperVoices, detectedLanguageLocale]
   );
 
-  // Default to Mode A (Piper .wav) unless OS voice is in a language without Piper support (e.g. Tamil)
+  // Default to Mode A (Piper .wav) when a Piper voice is active/cached;
+  // prefer Mode B (Record OS Voice) in Chromium/Edge when using OS voices for mixed-script or unsupported Piper locales
   useEffect(() => {
     if (!isOpen) return;
     setError('');
     setCompletedFile('');
-    if (isSystemVoiceActive && !piperResolution.matchedLocale && tabCaptureSupported) {
+    if (
+      isSystemVoiceActive &&
+      tabCaptureSupported &&
+      (!piperResolution.matchedLocale || (isMixedScript && !piperResolution.voice?.isCached))
+    ) {
       setExportMode('tab');
       setFormat('webm');
     } else {
       setExportMode('piper');
       setFormat('wav');
     }
-  }, [isOpen, isSystemVoiceActive, piperResolution.matchedLocale, tabCaptureSupported]);
+  }, [
+    isOpen,
+    isSystemVoiceActive,
+    isMixedScript,
+    piperResolution.matchedLocale,
+    piperResolution.voice?.isCached,
+    tabCaptureSupported,
+  ]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -97,6 +111,20 @@ export default function ExportModal({
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
+    // Synchronously create & unlock AudioContext during the user click so WAV/WEBM encoding never hangs
+    let unlockedCtx = null;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        unlockedCtx = new AudioCtx();
+        if (unlockedCtx.state === 'suspended') {
+          unlockedCtx.resume().catch(() => {});
+        }
+      }
+    } catch {
+      unlockedCtx = null;
+    }
+
     onStopActivePlayback?.();
 
     const filename = `${sanitizeFilename(documentTitle)}.${format}`;
@@ -111,9 +139,12 @@ export default function ExportModal({
         audioBlob = await exportViaPiperVoice({
           speechChunks,
           voice: piperResolution.voice,
+          piperVoices,
+          autoSwitchLanguage,
           rate,
           sentenceDelayMs,
           format,
+          unlockedAudioCtx: unlockedCtx,
           onProgress: setProgress,
           abortSignal: controller.signal,
         });
@@ -121,10 +152,13 @@ export default function ExportModal({
         audioBlob = await recordTabAudioForSpeech({
           speechChunks,
           voice: selectedVoice?.rawVoice || null,
+          voiceLocale: selectedVoice?.languageCode || detectedLanguageLocale,
+          autoSwitchLanguage,
           rate,
           pitch,
           sentenceDelayMs,
           format,
+          unlockedAudioCtx: unlockedCtx,
           onProgress: setProgress,
           abortSignal: controller.signal,
         });
@@ -151,6 +185,9 @@ export default function ExportModal({
     } finally {
       setIsExporting(false);
       abortControllerRef.current = null;
+      if (unlockedCtx) {
+        unlockedCtx.close().catch(() => {});
+      }
     }
   };
 
@@ -297,7 +334,9 @@ export default function ExportModal({
                   Offline Piper WASM Voice:{' '}
                   <span className="text-[var(--accent-text)]">
                     {piperResolution.voice
-                      ? `${piperResolution.voice.name} (${piperResolution.voice.languageCode})`
+                      ? `${piperResolution.voice.name} (${piperResolution.voice.languageCode}) · ${
+                          piperResolution.voice.isCached ? 'Cached Offline' : piperResolution.voice.qualityBadge || 'Downloads on export'
+                        }`
                       : 'Unavailable'}
                   </span>
                 </p>

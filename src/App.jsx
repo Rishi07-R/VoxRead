@@ -1370,6 +1370,8 @@ export default function App() {
         selectedVoice={selectedVoice}
         piperVoices={piperVoices}
         detectedLanguageLocale={detectedLanguage?.locale || 'en-US'}
+        isMixedScript={Boolean(detectedLanguage?.isMixedScript)}
+        autoSwitchLanguage={autoDetectLanguage && autoSwitchParagraphVoice}
         rate={rate}
         pitch={pitch}
         sentenceDelayMs={sentenceDelayMs}

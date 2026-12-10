@@ -9,6 +9,8 @@
 
 import { piperTtsClient } from './piperTtsClient';
 import { CURATED_PIPER_VOICES } from '../data/piperVoicesCatalog';
+import { detectTextLanguage } from './languageDetector';
+import { bindUtteranceVoiceAndLang } from '../hooks/useSpeechEngine';
 
 export function resolvePiperVoiceForExport(
   selectedVoice,
@@ -125,18 +127,24 @@ function encodeAudioBufferToWav(audioBuffer) {
 /**
  * Converts a recorded WebM/Opus Blob into a genuine WAV Blob via Web Audio API.
  */
-async function convertBlobToWav(blob) {
+async function convertBlobToWav(blob, unlockedAudioCtx = null) {
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtx) {
     throw new Error('Web Audio API is unavailable in this browser for WAV encoding.');
   }
-  const audioCtx = new AudioCtx();
+  const audioCtx = unlockedAudioCtx || new AudioCtx();
+  const shouldClose = !unlockedAudioCtx;
   try {
+    if (audioCtx.state === 'suspended') {
+      await audioCtx.resume().catch(() => {});
+    }
     const arrayBuffer = await blob.arrayBuffer();
     const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
     return encodeAudioBufferToWav(audioBuffer);
   } finally {
-    await audioCtx.close().catch(() => {});
+    if (shouldClose) {
+      await audioCtx.close().catch(() => {});
+    }
   }
 }
 
@@ -166,10 +174,13 @@ export function triggerBlobDownload(blob, filename) {
 export async function recordTabAudioForSpeech({
   speechChunks,
   voice,
+  voiceLocale = 'en-US',
+  autoSwitchLanguage = true,
   rate,
   pitch,
   sentenceDelayMs,
   format = 'webm',
+  unlockedAudioCtx = null,
   onProgress,
   abortSignal,
 }) {
@@ -227,25 +238,26 @@ export async function recordTabAudioForSpeech({
 
     displayStream = await navigator.mediaDevices.getDisplayMedia({
       video: true,
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-      },
+      audio: true,
       preferCurrentTab: true,
+      selfBrowserSurface: 'include',
+      systemAudio: 'include',
     });
 
     const audioTracks = displayStream.getAudioTracks();
-    // Stop video track immediately since we only need tab audio
-    displayStream.getVideoTracks().forEach((track) => track.stop());
-
     if (audioTracks.length === 0) {
       throw new Error(
-        'No audio track was shared. Please select the current VoxRead browser tab and ensure "Share tab audio" is checked.'
+        'No tab audio track was shared. Select "This Tab" and ensure "Also share tab audio" is switched ON.'
       );
     }
 
+    // Keep the backing video track intact until export finishes so Chromium/Edge
+    // does not prematurely terminate the tab audio capture pipeline.
     audioStream = new MediaStream(audioTracks);
+    let shareStoppedEarly = false;
+    audioTracks[0].addEventListener('ended', () => {
+      shareStoppedEarly = true;
+    });
 
     const preferredMime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'].find(
       (mime) => MediaRecorder.isTypeSupported(mime)
@@ -268,8 +280,12 @@ export async function recordTabAudioForSpeech({
       recorder.onstop = () => resolve();
     });
 
-    // Ensure regular TTS queue is clear before recording
+    // Clear stale Web Speech queue and wait a short tick so Chromium does not drop the first utterance
     window.speechSynthesis.cancel();
+    await new Promise((resolve) => {
+      delayTimer = setTimeout(resolve, 60);
+    });
+
     recorder.start(250);
 
     onProgress?.({
@@ -278,33 +294,99 @@ export async function recordTabAudioForSpeech({
       percent: 10,
     });
 
+    const primaryVoiceObj = voice
+      ? { engine: 'system', rawVoice: voice, languageCode: voice.lang || voiceLocale }
+      : { engine: 'system', rawVoice: null, languageCode: voiceLocale };
+
     for (let i = 0; i < speechChunks.length; i++) {
-      if (cancelled) {
+      if (cancelled || shareStoppedEarly) {
         throw new Error('Export cancelled.');
       }
 
-      const chunkText = speechChunks[i]?.trim();
+      const rawChunk = speechChunks[i]?.trim();
+      const chunkText = rawChunk?.replace(/[#*`]+/g, ' ').replace(/\s+/g, ' ').trim();
       if (!chunkText) continue;
 
-      await new Promise((resolve, reject) => {
-        const utterance = new SpeechSynthesisUtterance(chunkText);
-        if (voice) {
-          utterance.voice = voice;
-          utterance.lang = voice.lang;
+      let chunkVoiceObj = primaryVoiceObj;
+      let chunkLocale = primaryVoiceObj.languageCode || voiceLocale;
+      if (autoSwitchLanguage) {
+        const detected = detectTextLanguage(chunkText);
+        const detBase = (detected.locale || '').toLowerCase().split('-')[0];
+        const priBase = (chunkLocale || '').toLowerCase().split('-')[0];
+        if (detected.confidence >= 0.72 && detBase && detBase !== priBase) {
+          chunkVoiceObj = null;
+          chunkLocale = detected.locale;
         }
+      }
+
+      await new Promise((resolve, reject) => {
+        let done = false;
+        let started = false;
+        let watchdog = null;
+        let pollTimer = null;
+
+        const finish = (err = null) => {
+          if (done) return;
+          done = true;
+          if (watchdog) clearTimeout(watchdog);
+          if (pollTimer) clearInterval(pollTimer);
+          if (err) reject(err);
+          else resolve();
+        };
+
+        const utterance = new SpeechSynthesisUtterance(chunkText);
+        bindUtteranceVoiceAndLang(utterance, chunkVoiceObj, chunkLocale);
         utterance.rate = rate;
         utterance.pitch = pitch;
 
-        utterance.onend = () => resolve();
+        utterance.onstart = () => {
+          started = true;
+          if (watchdog) {
+            clearTimeout(watchdog);
+            watchdog = null;
+          }
+          pollTimer = setInterval(() => {
+            if (cancelled || shareStoppedEarly) {
+              finish(new Error('Export cancelled.'));
+              return;
+            }
+            if (
+              started &&
+              !window.speechSynthesis.speaking &&
+              !window.speechSynthesis.pending &&
+              !window.speechSynthesis.paused
+            ) {
+              finish();
+            }
+          }, 250);
+        };
+
+        utterance.onend = () => finish();
         utterance.onerror = (ev) => {
           if (ev.error === 'interrupted' || ev.error === 'canceled') {
-            reject(new Error('Export cancelled.'));
+            finish(new Error('Export cancelled.'));
           } else {
-            reject(new Error(`Speech synthesis error during export (${ev.error}).`));
+            // Skip failing regional/unsupported chunk cleanly instead of aborting full export
+            finish();
           }
         };
 
-        window.speechSynthesis.speak(utterance);
+        // 3.5s start watchdog in case the browser silently drops an utterance
+        watchdog = setTimeout(() => {
+          if (!started) {
+            window.speechSynthesis.cancel();
+            finish();
+          }
+        }, 3500);
+
+        window.speechSynthesis.cancel();
+        delayTimer = setTimeout(() => {
+          if (cancelled || shareStoppedEarly) {
+            finish(new Error('Export cancelled.'));
+            return;
+          }
+          window.speechSynthesis.speak(utterance);
+        }, 40);
       });
 
       const pct = Math.round(10 + ((i + 1) / speechChunks.length) * 75);
@@ -321,22 +403,29 @@ export async function recordTabAudioForSpeech({
       }
     }
 
-    if (cancelled) {
+    if (cancelled || shareStoppedEarly) {
       throw new Error('Export cancelled.');
     }
 
-    // Brief tail pad so final syllable isn't clipped
+    // Brief tail pad so final syllable isn't clipped, then flush buffered frames
     await new Promise((resolve) => {
-      delayTimer = setTimeout(resolve, 250);
+      delayTimer = setTimeout(resolve, 300);
     });
 
     if (recorder.state !== 'inactive') {
+      try {
+        recorder.requestData?.();
+      } catch {
+        // ignore if unsupported
+      }
       recorder.stop();
     }
     await stoppedPromise;
 
     if (recordedParts.length === 0) {
-      throw new Error('No audio data was captured during playback.');
+      throw new Error(
+        'No audio frames were captured. Ensure "Also share tab audio" was enabled — or if your OS voice bypasses tab audio, use Mode A · Offline WAV (Piper).'
+      );
     }
 
     const rawBlob = new Blob(recordedParts, {
@@ -344,12 +433,12 @@ export async function recordTabAudioForSpeech({
     });
 
     if (rawBlob.size === 0) {
-      throw new Error('Captured audio recording is empty.');
+      throw new Error('Captured audio recording is empty. Try Mode A · Offline WAV (Piper).');
     }
 
     if (format === 'wav') {
       onProgress?.({ stage: 'encoding', message: 'Encoding genuine PCM WAV file...', percent: 92 });
-      const wavBlob = await convertBlobToWav(rawBlob);
+      const wavBlob = await convertBlobToWav(rawBlob, unlockedAudioCtx);
       onProgress?.({ stage: 'done', message: 'WAV audio ready for download.', percent: 100 });
       return wavBlob;
     }
@@ -403,6 +492,24 @@ function encodeFloat32SamplesToWav(samples, sampleRate) {
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
+function resampleFloat32Linear(samples, srcRate, dstRate) {
+  if (!samples || samples.length === 0 || srcRate === dstRate || !srcRate || !dstRate) {
+    return samples;
+  }
+  const ratio = srcRate / dstRate;
+  const outLen = Math.max(1, Math.round(samples.length / ratio));
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const pos = i * ratio;
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const a = samples[idx] ?? 0;
+    const b = samples[Math.min(idx + 1, samples.length - 1)] ?? a;
+    out[i] = a + (b - a) * frac;
+  }
+  return out;
+}
+
 /**
  * Direct client-side audio export using Piper VITS WASM inside the Web Worker.
  * Synthesizes normalized sentence chunks and merges PCM into a genuine WAV or WEBM file.
@@ -410,9 +517,12 @@ function encodeFloat32SamplesToWav(samples, sampleRate) {
 export async function exportViaPiperVoice({
   speechChunks,
   voice,
+  piperVoices = [],
+  autoSwitchLanguage = true,
   rate = 1.0,
   sentenceDelayMs = 300,
   format = 'wav',
+  unlockedAudioCtx = null,
   onProgress,
   abortSignal,
 }) {
@@ -424,40 +534,85 @@ export async function exportViaPiperVoice({
   }
 
   const chunkArrays = [];
-  let targetSampleRate = 22050;
+  let targetSampleRate = null;
+
+  const raceWithAbort = (promise) => {
+    if (!abortSignal) return promise;
+    if (abortSignal.aborted) {
+      piperTtsClient.cancelDownload().catch(() => {});
+      return Promise.reject(new Error('Export cancelled.'));
+    }
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        const handleAbort = () => {
+          piperTtsClient.cancelDownload().catch(() => {});
+          reject(new Error('Export cancelled.'));
+        };
+        abortSignal.addEventListener('abort', handleAbort, { once: true });
+      }),
+    ]);
+  };
 
   for (let i = 0; i < speechChunks.length; i++) {
     if (abortSignal?.aborted) {
       throw new Error('Export cancelled.');
     }
 
-    const chunkText = speechChunks[i]?.trim();
+    const rawChunk = speechChunks[i]?.trim();
+    const chunkText = rawChunk?.replace(/[#*`]+/g, ' ').replace(/\s+/g, ' ').trim();
     if (!chunkText) continue;
+
+    // Route per-sentence if another cached Piper voice matches the chunk's detected language
+    let activeVoiceForChunk = voice;
+    if (autoSwitchLanguage && Array.isArray(piperVoices) && piperVoices.length > 0) {
+      const detected = detectTextLanguage(chunkText);
+      const detBase = (detected.locale || '').toLowerCase().split('-')[0];
+      const curBase = (voice.languageCode || '').toLowerCase().split('-')[0];
+      if (detected.confidence >= 0.72 && detBase && detBase !== curBase) {
+        const cachedMatch = piperVoices.find(
+          (v) =>
+            v.engine === 'piper' &&
+            v.isCached &&
+            (v.languageCode || '').toLowerCase().split('-')[0] === detBase
+        );
+        if (cachedMatch) {
+          activeVoiceForChunk = cachedMatch;
+        }
+      }
+    }
 
     const pct = Math.round(5 + (i / speechChunks.length) * 80);
     onProgress?.({
       stage: 'synthesizing',
-      message: `Synthesizing sentence ${i + 1}/${speechChunks.length} with Piper WASM...`,
+      message: `Synthesizing sentence ${i + 1}/${speechChunks.length} with ${activeVoiceForChunk.name}...`,
       percent: pct,
     });
 
-    const res = await piperTtsClient.synthesize(voice, chunkText, rate, (prog) => {
-      if (prog?.file) {
-        onProgress?.({
-          stage: 'downloading',
-          message: `Downloading ${prog.file} (${prog.percent || 0}%)...`,
-          percent: Math.min(85, pct),
-        });
-      }
-    });
+    const res = await raceWithAbort(
+      piperTtsClient.synthesize(activeVoiceForChunk, chunkText, rate, (prog) => {
+        if (prog?.file) {
+          onProgress?.({
+            stage: 'downloading',
+            message: `Downloading ${prog.file} (${prog.percent || 0}%)...`,
+            percent: Math.min(85, prog.percent ? Math.round(5 + prog.percent * 0.4) : pct),
+          });
+        }
+      })
+    );
 
     if (abortSignal?.aborted) {
       throw new Error('Export cancelled.');
     }
 
-    const pcm = new Float32Array(res.samplesBuffer);
+    let pcm = new Float32Array(res.samplesBuffer);
     if (pcm.length > 0) {
-      targetSampleRate = res.sampleRate || targetSampleRate;
+      const chunkRate = res.sampleRate || 22050;
+      if (!targetSampleRate) {
+        targetSampleRate = chunkRate;
+      } else if (chunkRate !== targetSampleRate) {
+        pcm = resampleFloat32Linear(pcm, chunkRate, targetSampleRate);
+      }
       chunkArrays.push(pcm);
 
       if (sentenceDelayMs > 0 && i < speechChunks.length - 1) {
@@ -467,9 +622,12 @@ export async function exportViaPiperVoice({
     }
   }
 
+  const finalSampleRate = targetSampleRate || 22050;
   const totalLength = chunkArrays.reduce((acc, arr) => acc + arr.length, 0);
   if (totalLength === 0) {
-    throw new Error('AI voice synthesis produced empty audio.');
+    throw new Error(
+      'Piper could not phonemize these characters cleanly. Switch to Mode B · Record OS Voice or check that the matching language voice is active.'
+    );
   }
 
   const merged = new Float32Array(totalLength);
@@ -480,21 +638,29 @@ export async function exportViaPiperVoice({
   }
 
   onProgress?.({ stage: 'encoding', message: `Encoding ${format.toUpperCase()} file...`, percent: 94 });
-  const wavBlob = encodeFloat32SamplesToWav(merged, targetSampleRate);
+  const wavBlob = encodeFloat32SamplesToWav(merged, finalSampleRate);
 
   if (format === 'wav') {
     onProgress?.({ stage: 'done', message: 'WAV audio ready for download.', percent: 100 });
     return wavBlob;
   }
 
-  // Convert WAV buffer to WEBM using AudioContext + MediaStreamDestination + MediaRecorder
+  // Convert WAV buffer to WEBM using unlocked AudioContext + MediaStreamDestination + MediaRecorder
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtx || typeof MediaRecorder === 'undefined') {
-    throw new Error('Browser does not support WEBM encoding; try WAV export instead.');
+    throw new Error('Browser does not support WEBM encoding; export as WAV instead.');
   }
 
-  const ctx = new AudioCtx();
+  const ctx = unlockedAudioCtx || new AudioCtx();
+  const shouldClose = !unlockedAudioCtx;
   try {
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
+    if (ctx.state !== 'running') {
+      throw new Error('AudioContext remained suspended during WEBM transcoding. Please choose WAV format instead.');
+    }
+
     const audioBuffer = await ctx.decodeAudioData(await wavBlob.arrayBuffer());
     const dest = ctx.createMediaStreamDestination();
     const source = ctx.createBufferSource();
@@ -521,15 +687,27 @@ export async function exportViaPiperVoice({
     recorder.start(200);
     source.start(0);
     await new Promise((resolve) => {
-      source.onended = resolve;
+      const maxWait = setTimeout(resolve, Math.ceil(audioBuffer.duration * 1000) + 1500);
+      source.onended = () => {
+        clearTimeout(maxWait);
+        resolve();
+      };
     });
-    if (recorder.state !== 'inactive') recorder.stop();
+    if (recorder.state !== 'inactive') {
+      recorder.requestData?.();
+      recorder.stop();
+    }
     await donePromise;
 
     const webmBlob = new Blob(parts, { type: mime });
+    if (webmBlob.size === 0) {
+      throw new Error('WEBM encoder produced an empty file; please export as WAV.');
+    }
     onProgress?.({ stage: 'done', message: 'WEBM audio ready for download.', percent: 100 });
     return webmBlob;
   } finally {
-    await ctx.close().catch(() => {});
+    if (shouldClose) {
+      await ctx.close().catch(() => {});
+    }
   }
 }
