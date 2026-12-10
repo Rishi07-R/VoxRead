@@ -20,7 +20,7 @@ import DoubtChatDrawer from './components/DoubtChatDrawer';
 import { DEMO_PRESETS, ONBOARDING_SAMPLE_IDS } from './data/presets';
 import { getWorkspaceTheme } from './utils/themeTokens';
 import { tokenizeDocument } from './utils/textTokenizer';
-import { detectTextLanguage } from './utils/languageDetector';
+import { detectTextLanguage, detectAllDocumentLanguages } from './utils/languageDetector';
 import { parseUploadedFile } from './utils/fileParser';
 import {
   translateDocumentText,
@@ -152,6 +152,7 @@ export default function App() {
   const dragDepthRef = useRef(0);
   const hasHydratedInitialToastRef = useRef(false);
   const lastAnnouncedVoiceKeyRef = useRef('');
+  const lastPreparedMixedKeyRef = useRef('');
   const pendingTranslatedPlayRef = useRef(null);
 
   const dismissToast = useCallback((id) => {
@@ -355,7 +356,7 @@ export default function App() {
     onVoiceFallback: (reason) => {
       addToast(reason, 'info', 4500);
     },
-    autoSwitchParagraphVoice: autoDetectLanguage && autoSwitchParagraphVoice && !isManualVoiceLocked,
+    autoSwitchParagraphVoice: autoDetectLanguage && autoSwitchParagraphVoice,
     resolveVoiceForLocale,
     switchToSystemFallback,
   });
@@ -424,6 +425,73 @@ export default function App() {
     isTranslating,
     voicePrepStatus?.state,
     applyAutoVoiceSelection,
+  ]);
+
+  // Background voice preparation for secondary languages in mixed-script documents
+  // (e.g., English Para 1 + Telugu Para 2) without changing the primary voice selector
+  const isDownloadingVoiceRef = useRef(false);
+  isDownloadingVoiceRef.current = voicePrepStatus?.state === 'downloading';
+
+  useEffect(() => {
+    if (
+      !autoDetectLanguage ||
+      !autoSwitchParagraphVoice ||
+      isTranslating ||
+      isDownloadingVoiceRef.current
+    ) {
+      return undefined;
+    }
+
+    const clean = (activeReadingText || '').trim();
+    if (clean.replace(/\s+/g, '').length < 15) return undefined;
+
+    const allLangs = detectAllDocumentLanguages(clean);
+    if (allLangs.length < 2) return undefined;
+
+    const primaryBase = (detectedLanguage?.locale || 'en-US')
+      .toLowerCase()
+      .replace('_', '-')
+      .split('-')[0];
+    const secondaryLangs = allLangs.filter(
+      (lang) => lang.locale.toLowerCase().replace('_', '-').split('-')[0] !== primaryBase
+    );
+    if (secondaryLangs.length === 0) return undefined;
+
+    const prepKey = `${primaryBase}|${secondaryLangs.map((s) => s.locale).sort().join(',')}`;
+    if (lastPreparedMixedKeyRef.current === prepKey) return undefined;
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      if (cancelled || isDownloadingVoiceRef.current) return;
+      lastPreparedMixedKeyRef.current = prepKey;
+      for (const sec of secondaryLangs) {
+        if (cancelled) break;
+        const res = await prepareTargetVoiceForLocale(sec.locale, sec.label, {
+          background: true,
+          timeoutMs: 15000,
+        });
+        if (!cancelled && res?.matchTier === 'auto-downloaded-piper') {
+          addToast(
+            `Prepared ${sec.label} neural voice for multilingual reading`,
+            'ai',
+            3200
+          );
+        }
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    activeReadingText,
+    autoDetectLanguage,
+    autoSwitchParagraphVoice,
+    isTranslating,
+    detectedLanguage?.locale,
+    prepareTargetVoiceForLocale,
+    addToast,
   ]);
 
   // Trigger automatic playback once translated text and prepared voice are both committed

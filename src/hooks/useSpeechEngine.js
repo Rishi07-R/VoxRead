@@ -547,29 +547,55 @@ export function useSpeechEngine({
   const resolveSentenceVoice = useCallback((sentenceIdx) => {
     const cfg = configRef.current;
     const baseVoice = cfg.selectedVoice;
+    const baseLocale = baseVoice?.languageCode || cfg.activeLocale || 'en-US';
+
     if (!cfg.autoSwitchParagraphVoice || !cfg.resolveVoiceForLocale) {
-      return baseVoice;
+      return { voiceObj: baseVoice, sentenceLocale: baseLocale };
     }
     const sentence = cfg.sentences?.[sentenceIdx];
-    if (!sentence) return baseVoice;
-    const para = cfg.paragraphs?.find((p) => p.index === sentence.paragraphIndex);
-    if (!para?.rawText) return baseVoice;
-
-    const detected = detectTextLanguage(para.rawText);
-    if (
-      detected.confidence >= 0.72 &&
-      detected.locale.toLowerCase() !== (baseVoice?.languageCode || '').toLowerCase()
-    ) {
-      const resolved = cfg.resolveVoiceForLocale(detected.locale, detected.label);
-      if (resolved?.voice) {
-        return resolved.voice;
-      }
+    if (!sentence) {
+      return { voiceObj: baseVoice, sentenceLocale: baseLocale };
     }
-    return baseVoice;
+    const para = cfg.paragraphs?.find((p) => p.index === sentence.paragraphIndex);
+    const hasSentenceLetters = /[\p{L}]/u.test(sentence.text || '');
+    const textForDetection = hasSentenceLetters ? sentence.text : para?.rawText || sentence.text;
+    if (!textForDetection) {
+      return { voiceObj: baseVoice, sentenceLocale: baseLocale };
+    }
+
+    const detected = detectTextLanguage(textForDetection);
+    const detectedBase = (detected.locale || '').toLowerCase().replace('_', '-').split('-')[0];
+    const baseLang = baseLocale.toLowerCase().replace('_', '-').split('-')[0];
+
+    if (detected.confidence >= 0.72 && detectedBase && detectedBase !== baseLang) {
+      const resolved = cfg.resolveVoiceForLocale(detected.locale, detected.label);
+      if (resolved?.voice && !resolved.missingNativeVoice) {
+        return {
+          voiceObj: resolved.voice,
+          sentenceLocale: resolved.voice.languageCode || detected.locale,
+        };
+      }
+      // Never force an unrelated primary voice (e.g. English) onto another script's sentence;
+      // pass voiceObj = null + sentenceLocale so SpeechSynthesis binds utterance.lang accurately.
+      return {
+        voiceObj: null,
+        sentenceLocale: detected.locale,
+      };
+    }
+
+    return { voiceObj: baseVoice, sentenceLocale: baseLocale };
   }, []);
 
   const speakViaSystemBrowser = useCallback(
-    ({ speechToSpeak, activeSpans, targetIdx, voiceObj, mySession, speakNextFn }) => {
+    ({
+      speechToSpeak,
+      activeSpans,
+      targetIdx,
+      voiceObj,
+      targetLocaleOverride,
+      mySession,
+      speakNextFn,
+    }) => {
       if (!systemSpeechSupported) {
         setIsGeneratingAudio(false);
         setStatus('idle');
@@ -593,7 +619,11 @@ export function useSpeechEngine({
 
       setIsSystemSpeechActive(true);
       const utterance = new SpeechSynthesisUtterance(cleanedSpeech);
-      bindUtteranceVoiceAndLang(utterance, voiceObj, configRef.current.activeLocale);
+      bindUtteranceVoiceAndLang(
+        utterance,
+        voiceObj,
+        targetLocaleOverride || configRef.current.activeLocale
+      );
 
       utterance.rate = configRef.current.rate;
       utterance.pitch = configRef.current.pitch;
@@ -929,7 +959,12 @@ export function useSpeechEngine({
       }
 
       const { targetIdx, speechToSpeak, activeSpans, initialWordIdx } = slice;
-      const voiceObj = voiceOverride || resolveSentenceVoice(targetIdx);
+      const { voiceObj, sentenceLocale } = voiceOverride
+        ? {
+            voiceObj: voiceOverride,
+            sentenceLocale: voiceOverride.languageCode || cfg.activeLocale,
+          }
+        : resolveSentenceVoice(targetIdx);
 
       sessionIdRef.current += 1;
       const mySession = sessionIdRef.current;
@@ -956,8 +991,12 @@ export function useSpeechEngine({
           // Never stall playback on un-downloaded Piper models; fall back immediately to Tier 1 OS voice
           setIsGeneratingAudio(false);
           cfg.onPiperStatusChange?.('Tier 1 · Browser Ready');
-          suppressNextVoiceRestartRef.current = true;
-          const fallbackVoice = cfg.switchToSystemFallback?.(voiceObj.languageCode) || null;
+          const isPrimarySelectedVoice = voiceObj.id === cfg.selectedVoice?.id;
+          let fallbackVoice = null;
+          if (isPrimarySelectedVoice) {
+            suppressNextVoiceRestartRef.current = true;
+            fallbackVoice = cfg.switchToSystemFallback?.(voiceObj.languageCode) || null;
+          }
           cfg.onVoiceFallback?.(
             'Selected Piper voice is not downloaded yet — using instant Browser/OS voice.'
           );
@@ -966,6 +1005,7 @@ export function useSpeechEngine({
             activeSpans,
             targetIdx,
             voiceObj: fallbackVoice,
+            targetLocaleOverride: sentenceLocale,
             mySession,
             speakNextFn: speakSentenceAt,
           });
@@ -1029,7 +1069,7 @@ export function useSpeechEngine({
           // Prefetch next sentence if still using cached Piper
           const nextSlice = buildSentenceSlice(targetIdx + 1, 0);
           if (nextSlice) {
-            const nextVoice = resolveSentenceVoice(nextSlice.targetIdx);
+            const { voiceObj: nextVoice } = resolveSentenceVoice(nextSlice.targetIdx);
             if (nextVoice && nextVoice.engine === 'piper' && nextVoice.isCached) {
               const nextKey = `${nextVoice.id}|${cfg.rate}|${nextSlice.targetIdx}|${nextSlice.speechToSpeak}`;
               prefetchCacheRef.current = {
@@ -1059,8 +1099,12 @@ export function useSpeechEngine({
           cfg.onPiperStatusChange?.('Tier 1 · Browser Ready');
 
           if (systemSpeechSupported) {
-            suppressNextVoiceRestartRef.current = true;
-            const fallbackVoice = cfg.switchToSystemFallback?.(voiceObj?.languageCode) || null;
+            const isPrimarySelectedVoice = voiceObj?.id === cfg.selectedVoice?.id;
+            let fallbackVoice = null;
+            if (isPrimarySelectedVoice) {
+              suppressNextVoiceRestartRef.current = true;
+              fallbackVoice = cfg.switchToSystemFallback?.(voiceObj?.languageCode) || null;
+            }
             cfg.onVoiceFallback?.(
               err?.message
                 ? `Piper WASM fallback (${err.message}) — switched to Browser/OS voice.`
@@ -1071,6 +1115,7 @@ export function useSpeechEngine({
               activeSpans,
               targetIdx,
               voiceObj: fallbackVoice,
+              targetLocaleOverride: sentenceLocale,
               mySession,
               speakNextFn: speakSentenceAt,
             });
@@ -1090,6 +1135,7 @@ export function useSpeechEngine({
         activeSpans,
         targetIdx,
         voiceObj,
+        targetLocaleOverride: sentenceLocale,
         mySession,
         speakNextFn: speakSentenceAt,
       });

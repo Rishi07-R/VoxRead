@@ -154,7 +154,7 @@ function detectLatinLanguage(sample) {
     };
   }
 
-  const enConfidence = Math.min(0.96, 0.68 + enScore / Math.max(12, tokens.length * 1.5));
+  const enConfidence = Math.min(0.96, Math.max(0.78, 0.78 + enScore / Math.max(12, tokens.length * 1.5)));
   return {
     locale: 'en-US',
     label: 'English (US)',
@@ -203,32 +203,112 @@ export function detectTextLanguage(text) {
   const latinMatches = sample.match(/[A-Za-z\u00C0-\u024F]/g);
   const latinCount = latinMatches ? latinMatches.length : 0;
 
-  // Check if multiple distinct non-Latin scripts are meaningfully present (e.g. Hindi + Kannada)
-  const significantNonLatin = scriptHits.filter((s) => s.count >= 6 && s.ratio >= 0.08);
+  // Check if multiple distinct non-Latin scripts OR Latin + non-Latin scripts are meaningfully present
+  const significantNonLatin = scriptHits.filter((s) => s.count >= 4 && s.ratio >= 0.05);
+  const hasMeaningfulLatin = latinCount >= 12 && latinCount / nonWsLen >= 0.15;
   const isMixedScript =
     significantNonLatin.length >= 2 ||
-    (significantNonLatin.length >= 1 && latinCount >= 30 && latinCount / nonWsLen >= 0.25 && totalNonLatinChars / nonWsLen >= 0.25);
+    (significantNonLatin.length >= 1 && hasMeaningfulLatin);
+
+  const latinResult = hasMeaningfulLatin || latinCount >= 4 ? detectLatinLanguage(sample) : null;
+
+  // Find which script/language block appears first in mixed-script documents (e.g. English Para 1 + Telugu Para 2)
+  if (isMixedScript) {
+    let firstNonLatinIdx = Infinity;
+    let firstNonLatin = significantNonLatin[0] || scriptHits[0];
+    const earlySlice = extractNonWhitespaceSample(trimmed, 500);
+    for (const item of significantNonLatin.length ? significantNonLatin : scriptHits) {
+      const rule = SCRIPT_RULES.find((r) => r.locale === item.locale);
+      if (!rule) continue;
+      const m = earlySlice.match(new RegExp(rule.regex.source));
+      if (m && m.index !== undefined && m.index < firstNonLatinIdx) {
+        firstNonLatinIdx = m.index;
+        firstNonLatin = item;
+      }
+    }
+
+    const latinWordMatch = earlySlice.match(/[A-Za-z\u00C0-\u024F]{2,}/);
+    const firstLatinIdx = hasMeaningfulLatin && latinWordMatch ? latinWordMatch.index : Infinity;
+
+    const detectedScripts = [];
+    if (firstLatinIdx < firstNonLatinIdx && latinResult) {
+      detectedScripts.push(latinResult.locale);
+      for (const s of scriptHits) {
+        if (!detectedScripts.includes(s.locale)) detectedScripts.push(s.locale);
+      }
+      return {
+        ...latinResult,
+        isMixedScript: true,
+        detectedScripts,
+      };
+    }
+
+    if (firstNonLatin) {
+      for (const s of scriptHits) {
+        if (!detectedScripts.includes(s.locale)) detectedScripts.push(s.locale);
+      }
+      if (latinResult && !detectedScripts.includes(latinResult.locale)) {
+        detectedScripts.push(latinResult.locale);
+      }
+      const confidence = Math.min(0.99, Math.max(0.78, 0.72 + firstNonLatin.ratio * 0.28));
+      return {
+        locale: firstNonLatin.locale,
+        label: firstNonLatin.label,
+        confidence: Number(confidence.toFixed(2)),
+        isMixedScript: true,
+        detectedScripts,
+      };
+    }
+  }
 
   if (scriptHits.length > 0 && (totalNonLatinChars >= 4 || totalNonLatinChars >= latinCount * 0.35)) {
-    // For mixed-script documents (like Preset 4), prefer the first occurring script block
-    const chosen = isMixedScript
-      ? getFirstSignificantScript(trimmed, significantNonLatin.length ? significantNonLatin : scriptHits)
-      : scriptHits[0];
-
-    const confidence = Math.min(0.99, Math.max(0.75, 0.7 + chosen.ratio * 0.3));
+    const chosen = getFirstSignificantScript(
+      trimmed,
+      significantNonLatin.length ? significantNonLatin : scriptHits
+    );
+    const confidence = Math.min(0.99, Math.max(0.78, 0.72 + chosen.ratio * 0.28));
     return {
       locale: chosen.locale,
       label: chosen.label,
       confidence: Number(confidence.toFixed(2)),
-      isMixedScript,
+      isMixedScript: false,
       detectedScripts: scriptHits.map((s) => s.locale),
     };
   }
 
-  const latinResult = detectLatinLanguage(sample);
+  const resolvedLatin = latinResult || detectLatinLanguage(sample);
   return {
-    ...latinResult,
+    ...resolvedLatin,
     isMixedScript: false,
-    detectedScripts: [latinResult.locale],
+    detectedScripts: [resolvedLatin.locale],
   };
+}
+
+/**
+ * Scans across paragraphs/lines (up to 25 blocks) to discover every distinct
+ * language/script present in a multilingual document, in order of appearance.
+ */
+export function detectAllDocumentLanguages(text) {
+  const trimmed = (text || '').trim();
+  if (!trimmed) return [];
+
+  const blocks = trimmed
+    .split(/\n+/)
+    .map((b) => b.trim())
+    .filter((b) => /[A-Za-z\u00C0-\u024F\u0400-\u04FF\u0600-\u06FF\u0900-\u0D7F\u4E00-\u9FFF]/.test(b))
+    .slice(0, 25);
+
+  const seenBase = new Set();
+  const langs = [];
+
+  for (const block of blocks) {
+    const res = detectTextLanguage(block);
+    const base = (res.locale || 'en-US').toLowerCase().split('-')[0];
+    if (!seenBase.has(base)) {
+      seenBase.add(base);
+      langs.push({ locale: res.locale, label: res.label });
+    }
+  }
+
+  return langs;
 }

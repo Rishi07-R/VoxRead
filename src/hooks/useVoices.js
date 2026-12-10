@@ -723,7 +723,7 @@ export function useVoices() {
    */
   const prepareTargetVoiceForLocale = useCallback(
     async (locale, detectedLabel = '', options = {}) => {
-      const { timeoutMs = 15000, onProgress } = options;
+      const { timeoutMs = 15000, onProgress, background = false } = options;
       const normalizedLocale = normalizeLangCode(locale || 'en-US');
       const targetLower = normalizedLocale.toLowerCase().replace('_', '-');
       const targetBase = targetLower.split('-')[0];
@@ -754,15 +754,17 @@ export function useVoices() {
 
       if (cachedPiperCandidates.length > 0) {
         const readyPiper = cachedPiperCandidates[0];
-        setVirtualTargetVoice(null);
-        setSelectedLanguageCode(readyPiper.languageCode);
-        setSelectedVoiceId(readyPiper.id);
-        setVoicePrepStatus({
-          state: 'ready',
-          text: `✓ ${readyPiper.name} Ready — Click Listen`,
-          voiceId: readyPiper.id,
-          locale: readyPiper.languageCode,
-        });
+        if (!background) {
+          setVirtualTargetVoice(null);
+          setSelectedLanguageCode(readyPiper.languageCode);
+          setSelectedVoiceId(readyPiper.id);
+          setVoicePrepStatus({
+            state: 'ready',
+            text: `✓ ${readyPiper.name} Ready — Click Listen`,
+            voiceId: readyPiper.id,
+            locale: readyPiper.languageCode,
+          });
+        }
         return {
           voice: readyPiper,
           localeUsed: readyPiper.languageCode,
@@ -771,6 +773,19 @@ export function useVoices() {
           matchTier: 'cached-piper',
           fallbackNotice: '',
         };
+      }
+
+      // In background secondary-language mode, skip downloading if a native Tier 1 OS voice already exists
+      if (background) {
+        const existingTier1 = selectBestVoiceForLocale(
+          hydratedVoices,
+          normalizedLocale,
+          langDisplay,
+          { skipPiper: true }
+        );
+        if (!existingTier1.missingNativeVoice && existingTier1.voice) {
+          return existingTier1;
+        }
       }
 
       // Step B: Auto-download Tier 2 Piper Neural Voice if available for target language
@@ -793,16 +808,18 @@ export function useVoices() {
       if (uncachedPiperCandidates.length > 0) {
         const candidate = uncachedPiperCandidates[0];
 
-        // Temporarily keep safe Tier 1 voice bound while neural voice downloads
-        const interimTier1 = selectBestVoiceForLocale(
-          hydratedVoices,
-          normalizedLocale,
-          langDisplay,
-          { skipPiper: true }
-        );
-        if (interimTier1?.voice) {
-          setSelectedLanguageCode(interimTier1.voice.languageCode);
-          setSelectedVoiceId(interimTier1.voice.id);
+        if (!background) {
+          // Temporarily keep safe Tier 1 voice bound while neural voice downloads
+          const interimTier1 = selectBestVoiceForLocale(
+            hydratedVoices,
+            normalizedLocale,
+            langDisplay,
+            { skipPiper: true }
+          );
+          if (interimTier1?.voice) {
+            setSelectedLanguageCode(interimTier1.voice.languageCode);
+            setSelectedVoiceId(interimTier1.voice.id);
+          }
         }
 
         setVoicePrepStatus({
@@ -838,12 +855,16 @@ export function useVoices() {
 
         if (downloadOk) {
           const readyPiper = { ...candidate, isCached: true };
-          setVirtualTargetVoice(null);
-          setSelectedLanguageCode(readyPiper.languageCode);
-          setSelectedVoiceId(readyPiper.id);
+          if (!background) {
+            setVirtualTargetVoice(null);
+            setSelectedLanguageCode(readyPiper.languageCode);
+            setSelectedVoiceId(readyPiper.id);
+          }
           setVoicePrepStatus({
             state: 'ready',
-            text: `✓ ${readyPiper.name} Ready — Click Listen`,
+            text: background
+              ? `✓ ${langDisplay} Voice Ready (${readyPiper.name})`
+              : `✓ ${readyPiper.name} Ready — Click Listen`,
             voiceId: readyPiper.id,
             locale: readyPiper.languageCode,
           });
@@ -861,6 +882,28 @@ export function useVoices() {
         await cancelActiveDownload();
         setModelActionError('');
         setVoiceRuntimeStatus('Tier 1 · Browser Ready');
+        if (background) {
+          setVoicePrepStatus(null);
+          return {
+            voice: null,
+            localeUsed: normalizedLocale,
+            matched: false,
+            missingNativeVoice: true,
+            matchTier: 'background-timeout',
+            fallbackNotice: '',
+          };
+        }
+      }
+
+      if (background) {
+        return {
+          voice: null,
+          localeUsed: normalizedLocale,
+          matched: false,
+          missingNativeVoice: true,
+          matchTier: 'background-no-model',
+          fallbackNotice: '',
+        };
       }
 
       // Step C: Tier 1 Browser / OS Voice fallback (languages without Piper or failed/timed-out download)
