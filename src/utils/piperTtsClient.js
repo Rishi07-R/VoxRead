@@ -101,7 +101,27 @@ class PiperWorkerClient {
 
   async cancelDownload() {
     if (!this.worker) return;
-    await this.sendRequest('cancel_download', {}).catch(() => {});
+    let timer = null;
+    try {
+      await Promise.race([
+        this.sendRequest('cancel_download', {}).catch(() => {}),
+        new Promise((resolve) => {
+          timer = window.setTimeout(() => {
+            // Force-terminate worker if it does not ack cancel cleanly within 500ms
+            for (const entry of this.pending.values()) {
+              const err = new Error('Download cancelled.');
+              err.name = 'AbortError';
+              entry.reject(err);
+            }
+            this.pending.clear();
+            this.recycleWorker();
+            resolve();
+          }, 500);
+        }),
+      ]);
+    } finally {
+      if (timer) window.clearTimeout(timer);
+    }
   }
 
   async synthesize(voiceMeta, text, rate = 1.0, onProgress) {

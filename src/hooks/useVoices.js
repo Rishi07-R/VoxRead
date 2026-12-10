@@ -219,23 +219,25 @@ export function selectBestVoiceForLocale(
     return [...candidates].sort((a, b) => scorer(b) - scorer(a))[0];
   };
 
-  // 1. Cached Piper VITS voice matching detected locale
-  for (const exactOnly of tiers) {
-    const cachedPiper = realPool.filter(
-      (v) => v.engine === 'piper' && v.isCached && matchLocale(v, exactOnly)
-    );
-    const bestPiper = pickBest(cachedPiper, (v) =>
-      scoreCachedPiperCandidate(v, targetLower)
-    );
-    if (bestPiper) {
-      return {
-        voice: bestPiper,
-        localeUsed: bestPiper.languageCode,
-        matched: true,
-        missingNativeVoice: false,
-        matchTier: 'cached-piper',
-        fallbackNotice: '',
-      };
+  // 1. Cached Piper VITS voice matching detected locale (unless skipPiper is requested)
+  if (!preferences.skipPiper) {
+    for (const exactOnly of tiers) {
+      const cachedPiper = realPool.filter(
+        (v) => v.engine === 'piper' && v.isCached && matchLocale(v, exactOnly)
+      );
+      const bestPiper = pickBest(cachedPiper, (v) =>
+        scoreCachedPiperCandidate(v, targetLower)
+      );
+      if (bestPiper) {
+        return {
+          voice: bestPiper,
+          localeUsed: bestPiper.languageCode,
+          matched: true,
+          missingNativeVoice: false,
+          matchTier: 'cached-piper',
+          fallbackNotice: '',
+        };
+      }
     }
   }
 
@@ -310,6 +312,7 @@ export function useVoices() {
   const [downloadProgress, setDownloadProgress] = useState(null);
   const [activeDownloadKey, setActiveDownloadKey] = useState(null);
   const [modelActionError, setModelActionError] = useState('');
+  const [voicePrepStatus, setVoicePrepStatus] = useState(null);
   const [isPreviewing, setIsPreviewing] = useState(false);
 
   const previewUtteranceRef = useRef(null);
@@ -646,7 +649,7 @@ export function useVoices() {
   );
 
   const downloadVoiceModel = useCallback(
-    async (voiceObj = selectedVoice) => {
+    async (voiceObj = selectedVoice, onProgressCallback = null) => {
       if (!voiceObj || voiceObj.engine !== 'piper') return true;
       setModelActionError('');
 
@@ -655,23 +658,27 @@ export function useVoices() {
 
       setActiveDownloadKey(dedupeKey);
       setVoiceRuntimeStatus('Downloading voice...');
-      setDownloadProgress({
+      const initialProg = {
         voiceId: voiceObj.id,
         dedupeKey,
         file: `Preparing ${voiceObj.name} (${formatBytes(voiceObj.estimatedBytes)})...`,
         percent: 1,
-      });
+      };
+      setDownloadProgress(initialProg);
+      onProgressCallback?.(initialProg);
 
       try {
         await piperTtsClient.downloadVoice(voiceObj, (prog) => {
-          setDownloadProgress({
+          const nextProg = {
             voiceId: voiceObj.id,
             dedupeKey,
             file: prog.file || voiceObj.voiceKey,
             loaded: prog.loaded,
             total: prog.total,
             percent: prog.percent || 0,
-          });
+          };
+          setDownloadProgress(nextProg);
+          onProgressCallback?.(nextProg);
         });
 
         const rows = await refreshCacheStats();
@@ -707,6 +714,204 @@ export function useVoices() {
     setDownloadProgress(null);
     setActiveDownloadKey(null);
   }, []);
+
+  /**
+   * Translation Voice Preparation Pipeline:
+   * A) Check cached Piper neural voice in IndexedDB -> select immediately
+   * B) If an uncached Piper neural voice exists for target language -> auto-download with 15s timeout & progress pill
+   * C) Otherwise (or on download failure/timeout) -> fall back cleanly to best Tier 1 Browser/OS voice
+   */
+  const prepareTargetVoiceForLocale = useCallback(
+    async (locale, detectedLabel = '', options = {}) => {
+      const { timeoutMs = 15000, onProgress } = options;
+      const normalizedLocale = normalizeLangCode(locale || 'en-US');
+      const targetLower = normalizedLocale.toLowerCase().replace('_', '-');
+      const targetBase = targetLower.split('-')[0];
+      const langDisplay = (
+        detectedLabel || getFriendlyLanguageLabel(normalizedLocale)
+      ).replace(/\s*\([^)]*\)$/, '');
+
+      // Refresh cached IndexedDB list first so Step A sees latest state
+      const cachedRows = await refreshCacheStats();
+      const cachedSet = new Set(cachedRows.map((m) => m.voiceId));
+
+      const hydratedVoices = allVoices.map((v) =>
+        v.engine === 'piper' ? { ...v, isCached: cachedSet.has(v.voiceKey) } : v
+      );
+
+      // Step A: Already-cached Piper Neural Voice matching target language
+      const cachedPiperCandidates = hydratedVoices
+        .filter((v) => {
+          if (v.engine !== 'piper' || !v.isCached) return false;
+          const vLower = (v.languageCode || '').toLowerCase().replace('_', '-');
+          return vLower === targetLower || vLower.split('-')[0] === targetBase;
+        })
+        .sort(
+          (a, b) =>
+            scoreCachedPiperCandidate(b, targetLower) -
+            scoreCachedPiperCandidate(a, targetLower)
+        );
+
+      if (cachedPiperCandidates.length > 0) {
+        const readyPiper = cachedPiperCandidates[0];
+        setVirtualTargetVoice(null);
+        setSelectedLanguageCode(readyPiper.languageCode);
+        setSelectedVoiceId(readyPiper.id);
+        setVoicePrepStatus({
+          state: 'ready',
+          text: `✓ ${readyPiper.name} Ready — Click Listen`,
+          voiceId: readyPiper.id,
+          locale: readyPiper.languageCode,
+        });
+        return {
+          voice: readyPiper,
+          localeUsed: readyPiper.languageCode,
+          matched: true,
+          missingNativeVoice: false,
+          matchTier: 'cached-piper',
+          fallbackNotice: '',
+        };
+      }
+
+      // Step B: Auto-download Tier 2 Piper Neural Voice if available for target language
+      const uncachedPiperCandidates = wasmSupported
+        ? hydratedVoices
+            .filter((v) => {
+              if (v.engine !== 'piper' || v.isCached) return false;
+              const vLower = (v.languageCode || '').toLowerCase().replace('_', '-');
+              return vLower === targetLower || vLower.split('-')[0] === targetBase;
+            })
+            .sort((a, b) => {
+              const aExact = (a.languageCode || '').toLowerCase() === targetLower ? 1 : 0;
+              const bExact = (b.languageCode || '').toLowerCase() === targetLower ? 1 : 0;
+              if (aExact !== bExact) return bExact - aExact;
+              // Prefer smaller/faster voice checkpoint for instant auto-download UX
+              return (a.estimatedBytes || 6e7) - (b.estimatedBytes || 6e7);
+            })
+        : [];
+
+      if (uncachedPiperCandidates.length > 0) {
+        const candidate = uncachedPiperCandidates[0];
+
+        // Temporarily keep safe Tier 1 voice bound while neural voice downloads
+        const interimTier1 = selectBestVoiceForLocale(
+          hydratedVoices,
+          normalizedLocale,
+          langDisplay,
+          { skipPiper: true }
+        );
+        if (interimTier1?.voice) {
+          setSelectedLanguageCode(interimTier1.voice.languageCode);
+          setSelectedVoiceId(interimTier1.voice.id);
+        }
+
+        setVoicePrepStatus({
+          state: 'downloading',
+          text: `Downloading ${langDisplay} Neural Voice... (0%)`,
+          percent: 0,
+          locale: candidate.languageCode,
+        });
+
+        let timeoutHandle = null;
+        let timedOut = false;
+        const downloadOk = await Promise.race([
+          downloadVoiceModel(candidate, (prog) => {
+            if (timedOut) return;
+            const pct = Math.max(0, Math.min(100, prog?.percent || 0));
+            setVoicePrepStatus({
+              state: 'downloading',
+              text: `Downloading ${langDisplay} Neural Voice... (${pct}%)`,
+              percent: pct,
+              locale: candidate.languageCode,
+            });
+            onProgress?.(pct);
+          }),
+          new Promise((resolve) => {
+            timeoutHandle = window.setTimeout(() => {
+              timedOut = true;
+              resolve(false);
+            }, timeoutMs);
+          }),
+        ]);
+
+        if (timeoutHandle) window.clearTimeout(timeoutHandle);
+
+        if (downloadOk) {
+          const readyPiper = { ...candidate, isCached: true };
+          setVirtualTargetVoice(null);
+          setSelectedLanguageCode(readyPiper.languageCode);
+          setSelectedVoiceId(readyPiper.id);
+          setVoicePrepStatus({
+            state: 'ready',
+            text: `✓ ${readyPiper.name} Ready — Click Listen`,
+            voiceId: readyPiper.id,
+            locale: readyPiper.languageCode,
+          });
+          return {
+            voice: readyPiper,
+            localeUsed: readyPiper.languageCode,
+            matched: true,
+            missingNativeVoice: false,
+            matchTier: 'auto-downloaded-piper',
+            fallbackNotice: '',
+          };
+        }
+
+        // Timed out (15s) or network failed -> cancel download cleanly & fall through to Step C
+        await cancelActiveDownload();
+        setModelActionError('');
+        setVoiceRuntimeStatus('Tier 1 · Browser Ready');
+      }
+
+      // Step C: Tier 1 Browser / OS Voice fallback (languages without Piper or failed/timed-out download)
+      const tier1Res = selectBestVoiceForLocale(
+        hydratedVoices,
+        normalizedLocale,
+        langDisplay,
+        { skipPiper: true }
+      );
+
+      if (tier1Res?.voice) {
+        if (tier1Res.voice.isVirtualTargetDefault) {
+          setVirtualTargetVoice(tier1Res.voice);
+        } else {
+          setVirtualTargetVoice(null);
+        }
+        setSelectedLanguageCode(tier1Res.voice.languageCode);
+        setSelectedVoiceId(tier1Res.voice.id);
+      }
+
+      if (!tier1Res.missingNativeVoice && tier1Res.voice) {
+        setVoicePrepStatus({
+          state: 'ready',
+          text: `✓ ${tier1Res.voice.name} Ready — Click Listen`,
+          voiceId: tier1Res.voice.id,
+          locale: tier1Res.voice.languageCode,
+        });
+        return tier1Res;
+      }
+
+      const fallbackNotice = `Using system fallback voice — install ${langDisplay} speech pack in OS settings for native pronunciation`;
+      setVoicePrepStatus({
+        state: 'fallback',
+        text: fallbackNotice,
+        voiceId: tier1Res?.voice?.id,
+        locale: normalizedLocale,
+      });
+      return {
+        ...tier1Res,
+        missingNativeVoice: true,
+        fallbackNotice,
+      };
+    },
+    [
+      allVoices,
+      wasmSupported,
+      refreshCacheStats,
+      downloadVoiceModel,
+      cancelActiveDownload,
+    ]
+  );
 
   const removePiperModel = useCallback(
     async (voiceKey) => {
@@ -854,6 +1059,9 @@ export function useVoices() {
     clearAllModels,
     resolveVoiceForLocale,
     autoSelectVoiceForLocale,
+    prepareTargetVoiceForLocale,
+    voicePrepStatus,
+    setVoicePrepStatus,
     switchToSystemFallback,
     modelActionError,
     setModelActionError,

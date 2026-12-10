@@ -24,6 +24,7 @@ import { detectTextLanguage } from './utils/languageDetector';
 import { parseUploadedFile } from './utils/fileParser';
 import {
   translateDocumentText,
+  normalizeTranslatorLangCode,
   TRANSLATION_TARGET_LANGUAGES,
 } from './utils/translator';
 import {
@@ -151,6 +152,7 @@ export default function App() {
   const dragDepthRef = useRef(0);
   const hasHydratedInitialToastRef = useRef(false);
   const lastAnnouncedVoiceKeyRef = useRef('');
+  const pendingTranslatedPlayRef = useRef(null);
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -219,6 +221,9 @@ export default function App() {
     clearAllModels,
     resolveVoiceForLocale,
     autoSelectVoiceForLocale,
+    prepareTargetVoiceForLocale,
+    voicePrepStatus,
+    setVoicePrepStatus,
     switchToSystemFallback,
     modelActionError,
     previewVoice,
@@ -328,6 +333,7 @@ export default function App() {
     prevParagraph,
     nextParagraph,
     stopAllSpeech,
+    unlockAudioContext,
   } = useSpeechEngine({
     documentData,
     selectedVoice,
@@ -388,9 +394,17 @@ export default function App() {
   }, []);
 
   // Re-apply auto-detection when voices hydrate (e.g. asynchronous system voices or Piper catalog)
-  // or when preset / URL text changes while not manually locked
+  // or when preset / URL text changes while not manually locked (override disabled when viewing translated text)
   useEffect(() => {
-    if (!autoDetectLanguage || isManualVoiceLocked) return undefined;
+    if (
+      !autoDetectLanguage ||
+      isManualVoiceLocked ||
+      isViewingTranslated ||
+      isTranslating ||
+      voicePrepStatus?.state === 'downloading'
+    ) {
+      return undefined;
+    }
     const clean = (activeReadingText || '').trim();
     if (clean.replace(/\s+/g, '').length < 10) return undefined;
 
@@ -406,8 +420,21 @@ export default function App() {
     activeTab,
     autoDetectLanguage,
     isManualVoiceLocked,
+    isViewingTranslated,
+    isTranslating,
+    voicePrepStatus?.state,
     applyAutoVoiceSelection,
   ]);
+
+  // Trigger automatic playback once translated text and prepared voice are both committed
+  useEffect(() => {
+    const pending = pendingTranslatedPlayRef.current;
+    if (!pending || !isViewingTranslated || documentData.sentences.length === 0) {
+      return;
+    }
+    pendingTranslatedPlayRef.current = null;
+    play({ voiceOverride: pending.voice || null });
+  }, [isViewingTranslated, documentData.sentences, play]);
 
   const toggleFlagSentence = useCallback(
     (sentIdx) => {
@@ -522,6 +549,8 @@ export default function App() {
   const handleNewDocument = useCallback(() => {
     stopAllSpeech(true);
     resetTranslationState();
+    setVoicePrepStatus(null);
+    pendingTranslatedPlayRef.current = null;
     setSkimMode('full');
     setShowTranslateBar(false);
     setActivePresetId(null);
@@ -531,11 +560,13 @@ export default function App() {
     setDocumentTitle('');
     setDocumentText('');
     setActiveTab('read');
-  }, [stopAllSpeech, resetTranslationState]);
+  }, [stopAllSpeech, resetTranslationState, setVoicePrepStatus]);
 
   const handleSelectPreset = (preset) => {
     stopAllSpeech(true);
     resetTranslationState();
+    setVoicePrepStatus(null);
+    pendingTranslatedPlayRef.current = null;
     setShowTranslateBar(false);
     setSkimMode('full');
     setActivePresetId(preset.id);
@@ -554,6 +585,8 @@ export default function App() {
     (parsed) => {
       stopAllSpeech(true);
       resetTranslationState();
+      setVoicePrepStatus(null);
+      pendingTranslatedPlayRef.current = null;
       setSkimMode('full');
       setActivePresetId(null);
       setActiveLibraryDocId(null);
@@ -644,18 +677,21 @@ export default function App() {
 
   const handleManualLanguageSelect = (langCode) => {
     setIsManualVoiceLocked(true);
+    setVoicePrepStatus(null);
     setFallbackNotice('');
     selectLanguage(langCode);
   };
 
   const handleManualVoiceSelect = (voiceId) => {
     setIsManualVoiceLocked(true);
+    setVoicePrepStatus(null);
     setFallbackNotice('');
     setSelectedVoiceId(voiceId);
   };
 
   const handleAutoMatchVoice = () => {
     setIsManualVoiceLocked(false);
+    setVoicePrepStatus(null);
     setAutoDetectLanguage(true);
     applyAutoVoiceSelection(activeReadingText, true, true);
   };
@@ -671,6 +707,9 @@ export default function App() {
     const targetLabel = nextIsTranslated
       ? translationResult.targetLabel
       : sourceLanguageInfo.label;
+    if (!nextIsTranslated) {
+      setVoicePrepStatus(null);
+    }
     const resolution = autoSelectVoiceForLocale(targetLocale, targetLabel);
     setFallbackNotice(resolution.fallbackNotice || '');
     if (resolution.voice) {
@@ -691,11 +730,14 @@ export default function App() {
       translationAbortRef.current.abort();
       translationAbortRef.current = null;
     }
+    pendingTranslatedPlayRef.current = null;
+    cancelActiveDownload();
+    setVoicePrepStatus(null);
     setIsTranslating(false);
     setTranslationProgress({ completed: 0, total: 0 });
   };
 
-  const handleTranslateDocument = async () => {
+  const handleTranslateDocument = async (autoListen = false) => {
     if (!documentText.trim()) return;
     const targetOpt = TRANSLATION_TARGET_LANGUAGES.find(
       (opt) => opt.code === translationTarget
@@ -705,6 +747,11 @@ export default function App() {
       return;
     }
 
+    if (autoListen) {
+      // Unlock Web Audio synchronously inside the user click gesture before async translate/download
+      unlockAudioContext();
+    }
+
     if (translationAbortRef.current) {
       translationAbortRef.current.abort();
     }
@@ -712,6 +759,8 @@ export default function App() {
     translationAbortRef.current = controller;
 
     stopAllSpeech(true);
+    pendingTranslatedPlayRef.current = null;
+    setVoicePrepStatus(null);
     setIsTranslating(true);
     setTranslationError('');
     setTranslationProgress({ completed: 0, total: 0 });
@@ -731,6 +780,8 @@ export default function App() {
 
       if (controller.signal.aborted) return;
 
+      // Render translated text immediately and override source auto-detect
+      setIsManualVoiceLocked(false);
       setTranslationResult({
         translatedText: res.translatedText,
         targetCode: targetOpt.code,
@@ -742,22 +793,43 @@ export default function App() {
       });
       setIsViewingTranslated(true);
       setActiveTab('read');
+      setIsTranslating(false);
 
-      // Automatically select best matching TTS voice for the translated target language
-      setIsManualVoiceLocked(false);
-      const resolution = autoSelectVoiceForLocale(targetOpt.locale, targetOpt.label);
-      setFallbackNotice(resolution.fallbackNotice || '');
-      if (resolution.missingNativeVoice && resolution.fallbackNotice) {
+      // Run Step A -> Step B (auto-download Piper w/ 15s timeout) -> Step C (Tier 1 Browser/OS fallback)
+      const resolution = await prepareTargetVoiceForLocale(
+        targetOpt.locale,
+        targetOpt.label,
+        { timeoutMs: 15000 }
+      );
+      if (controller.signal.aborted) return;
+
+      setFallbackNotice(resolution?.fallbackNotice || '');
+      if (resolution?.missingNativeVoice && resolution?.fallbackNotice) {
+        if (resolution.voice) {
+          lastAnnouncedVoiceKeyRef.current = `${targetOpt.locale}:${resolution.voice.id}`;
+        }
         addToast(resolution.fallbackNotice, 'info', 4500);
-      } else if (resolution.voice) {
+      } else if (resolution?.voice) {
         lastAnnouncedVoiceKeyRef.current = `${targetOpt.locale}:${resolution.voice.id}`;
         const vName = resolution.voice.displayName || resolution.voice.name || 'Browser Voice';
         addToast(
-          `Translated to ${targetOpt.label} · Selected ${vName}`,
+          `Translated to ${targetOpt.label} · ${vName} ready`,
           resolution.voice.engine === 'system' ? 'info' : 'ai'
         );
       } else {
         addToast(`Translated to ${targetOpt.label}`, 'success');
+      }
+
+      if (autoListen) {
+        pendingTranslatedPlayRef.current = { voice: resolution?.voice || null };
+        // Also kick play if React already rendered documentData on the current state
+        window.setTimeout(() => {
+          if (pendingTranslatedPlayRef.current) {
+            const p = pendingTranslatedPlayRef.current;
+            pendingTranslatedPlayRef.current = null;
+            play({ voiceOverride: p.voice || null });
+          }
+        }, 90);
       }
     } catch (err) {
       if (err?.name === 'AbortError' || controller.signal.aborted) {
@@ -921,9 +993,12 @@ export default function App() {
                 targetCode: translationTarget,
                 targetCodeResult: translationResult?.targetCode || '',
                 onChangeTarget: handleChangeTranslationTarget,
-                onTranslate: handleTranslateDocument,
+                onTranslate: () => handleTranslateDocument(false),
+                onTranslateAndListen: () => handleTranslateDocument(true),
                 onCancel: handleCancelTranslation,
                 isTranslating,
+                isPreparingVoice: voicePrepStatus?.state === 'downloading',
+                voicePrepStatus,
                 isViewingTranslated,
                 progress: translationProgress,
                 error: translationError,
@@ -1287,6 +1362,7 @@ export default function App() {
         onPrevSentence={prevSentence}
         onNextSentence={nextSentence}
         onOpenSettings={() => setIsSettingsDrawerOpen(true)}
+        voicePrepStatus={voicePrepStatus}
         hasText={hasActiveText}
         theme={activeTheme}
       />

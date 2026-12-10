@@ -8,6 +8,8 @@ import {
   Sliders,
   Loader2,
   Gauge,
+  CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react';
 import AudioWaveform from './AudioWaveform';
 
@@ -31,6 +33,7 @@ export default function FloatingPlaybackDock({
   onPrevSentence,
   onNextSentence,
   onOpenSettings,
+  voicePrepStatus,
   hasText,
   theme,
 }) {
@@ -50,6 +53,30 @@ export default function FloatingPlaybackDock({
       aria-label="Floating playback dock"
       className="pointer-events-none fixed inset-x-0 bottom-3 z-30 px-3 sm:px-6"
     >
+      {voicePrepStatus && (
+        <div className="pointer-events-auto mx-auto mb-1.5 flex max-w-4xl justify-center">
+          <div
+            role="status"
+            aria-live="polite"
+            className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-semibold shadow-sm backdrop-blur-md ${
+              voicePrepStatus.state === 'downloading'
+                ? 'border-[var(--border-subtle)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                : voicePrepStatus.state === 'ready'
+                  ? 'border-emerald-500/40 bg-[var(--bg-surface)]/95 text-emerald-700'
+                  : 'border-amber-400/50 bg-[var(--bg-surface)]/95 text-[var(--text-primary)]'
+            }`}
+          >
+            {voicePrepStatus.state === 'downloading' ? (
+              <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
+            ) : voicePrepStatus.state === 'ready' ? (
+              <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertTriangle className="h-3 w-3 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
+            )}
+            <span className="truncate">{voicePrepStatus.text}</span>
+          </div>
+        </div>
+      )}
       <div className="pointer-events-auto mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 px-3.5 py-2.5 text-[var(--text-primary)] shadow-lg backdrop-blur-md transition-colors sm:flex-nowrap">
         {/* Transport Cluster */}
         <div className="flex items-center gap-1.5">

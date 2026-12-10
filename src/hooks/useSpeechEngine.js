@@ -912,7 +912,7 @@ export function useSpeechEngine({
   );
 
   const speakSentenceAt = useCallback(
-    async (sentenceIdx, startLocalWordIdx = 0) => {
+    async (sentenceIdx, startLocalWordIdx = 0, voiceOverride = null) => {
       const cfg = configRef.current;
 
       if (!cfg.sentences || cfg.sentences.length === 0) {
@@ -929,7 +929,7 @@ export function useSpeechEngine({
       }
 
       const { targetIdx, speechToSpeak, activeSpans, initialWordIdx } = slice;
-      const voiceObj = resolveSentenceVoice(targetIdx);
+      const voiceObj = voiceOverride || resolveSentenceVoice(targetIdx);
 
       sessionIdRef.current += 1;
       const mySession = sessionIdRef.current;
@@ -1114,7 +1114,11 @@ export function useSpeechEngine({
     if (options?.skimModeOverride) {
       configRef.current.skimMode = options.skimModeOverride;
     }
-    const voiceObj = configRef.current.selectedVoice;
+    if (options?.voiceOverride) {
+      configRef.current.selectedVoice = options.voiceOverride;
+      suppressNextVoiceRestartRef.current = true;
+    }
+    const voiceObj = options?.voiceOverride || configRef.current.selectedVoice;
 
     if (statusRef.current === 'paused' && !options?.skimModeOverride) {
       if (voiceObj && voiceObj.engine === 'piper') {
@@ -1162,7 +1166,7 @@ export function useSpeechEngine({
       stopAllSpeech(false);
       return;
     }
-    speakSentenceAt(eligibleStart, 0);
+    speakSentenceAt(eligibleStart, 0, options?.voiceOverride || null);
   }, [
     findEligibleSentenceIndex,
     playPiperBufferFromOffset,
@@ -1858,5 +1862,6 @@ export function useSpeechEngine({
     prevParagraph,
     nextParagraph,
     stopAllSpeech,
+    unlockAudioContext,
   };
 }

@@ -15,6 +15,8 @@ import {
   ChevronDown,
   Play,
   SlidersHorizontal,
+  CheckCircle2,
+  Volume2,
 } from 'lucide-react';
 import {
   TRANSLATION_TARGET_LANGUAGES,
@@ -229,38 +231,85 @@ export default function StudySidebar({
                 </select>
 
                 {translation.targetCode !== 'original' && (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={translation.onTranslate}
-                      disabled={translation.isTranslating}
-                      className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-2.5 text-xs font-semibold text-[var(--accent-contrast)] transition hover:bg-[var(--accent-hover)] disabled:opacity-50"
-                    >
-                      {translation.isTranslating ? (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                          <span>
-                            {translation.progress?.total > 0
-                              ? `${translation.progress.completed || translation.progress.current || 1}/${translation.progress.total}`
-                              : 'Translating...'}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Translate &amp; Match Voice</span>
-                        </>
-                      )}
-                    </button>
-                    {translation.isTranslating && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={translation.onCancel}
-                        aria-label="Cancel translation"
-                        className="inline-flex min-h-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-secondary)]"
+                        onClick={translation.onTranslate}
+                        disabled={translation.isTranslating || translation.isPreparingVoice}
+                        className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-2.5 text-xs font-semibold text-[var(--accent-contrast)] transition hover:bg-[var(--accent-hover)] disabled:opacity-50"
                       >
-                        <X className="h-3.5 w-3.5" />
+                        {translation.isTranslating ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                            <span>
+                              {translation.progress?.total > 0
+                                ? `${translation.progress.completed || translation.progress.current || 1}/${translation.progress.total}`
+                                : 'Translating...'}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Translate &amp; Match Voice</span>
+                          </>
+                        )}
                       </button>
+                      {translation.isTranslating && (
+                        <button
+                          type="button"
+                          onClick={translation.onCancel}
+                          aria-label="Cancel translation"
+                          className="inline-flex min-h-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-secondary)]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {translation.onTranslateAndListen && (
+                      <button
+                        type="button"
+                        onClick={translation.onTranslateAndListen}
+                        disabled={translation.isTranslating || translation.isPreparingVoice}
+                        className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--accent-text)] transition hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)] disabled:opacity-50"
+                      >
+                        <Volume2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+                        <span>Translate &amp; Listen</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {translation.voicePrepStatus && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className={`rounded-lg border px-2.5 py-2 text-[11px] font-medium ${
+                      translation.voicePrepStatus.state === 'downloading'
+                        ? 'border-[var(--border-subtle)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                        : translation.voicePrepStatus.state === 'ready'
+                          ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700'
+                          : 'border-amber-400/40 bg-amber-500/10 text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      {translation.voicePrepStatus.state === 'downloading' ? (
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                      ) : translation.voicePrepStatus.state === 'ready' ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
+                      )}
+                      <span className="leading-snug">{translation.voicePrepStatus.text}</span>
+                    </div>
+                    {translation.voicePrepStatus.state === 'downloading' && (
+                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]">
+                        <div
+                          className="h-full rounded-full bg-[var(--accent-primary)] transition-all duration-150"
+                          style={{ width: `${translation.voicePrepStatus.percent || 0}%` }}
+                        />
+                      </div>
                     )}
                   </div>
                 )}
