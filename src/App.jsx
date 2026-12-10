@@ -724,8 +724,8 @@ export default function App() {
         sourceLanguage: srcCode,
         targetLanguage: targetOpt.code,
         signal: controller.signal,
-        onProgress: ({ completed, total }) => {
-          setTranslationProgress({ completed, total });
+        onProgress: ({ current, completed, total }) => {
+          setTranslationProgress({ completed: completed ?? current ?? 0, total });
         },
       });
 
@@ -747,7 +747,9 @@ export default function App() {
       setIsManualVoiceLocked(false);
       const resolution = autoSelectVoiceForLocale(targetOpt.locale, targetOpt.label);
       setFallbackNotice(resolution.fallbackNotice || '');
-      if (resolution.voice) {
+      if (resolution.missingNativeVoice && resolution.fallbackNotice) {
+        addToast(resolution.fallbackNotice, 'info', 4500);
+      } else if (resolution.voice) {
         lastAnnouncedVoiceKeyRef.current = `${targetOpt.locale}:${resolution.voice.id}`;
         const vName = resolution.voice.displayName || resolution.voice.name || 'Browser Voice';
         addToast(
@@ -977,11 +979,7 @@ export default function App() {
                   setDoubtSelectionPrompt(snippet);
                   setIsDoubtChatOpen(true);
                 }}
-                missingVoiceBanner={
-                  fallbackNotice && fallbackNotice.includes('Microsoft Edge')
-                    ? fallbackNotice
-                    : ''
-                }
+                missingVoiceBanner={fallbackNotice || ''}
                 skimMode={skimMode}
                 flaggedSentences={flaggedSentences}
                 onToggleFlagSentence={toggleFlagSentence}

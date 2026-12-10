@@ -259,9 +259,26 @@ export function selectBestVoiceForLocale(
     }
   }
 
-  // 3. No native OS voice installed for target locale: keep target language selected (`voice=null`, `lang=targetLocale`)
-  // instead of binding an English voice object that Chromium would force for non-English scripts.
+  // 3. No native OS voice or cached Piper voice installed for target locale:
+  // Fall back safely to best local/default Browser/OS voice (never an uncached Piper download)
+  // and notify clearly so playback starts immediately without hanging.
   const langDisplay = (detectedLabel || getFriendlyLanguageLabel(normalizedLocale)).replace(/\s*\([^)]*\)$/, '');
+  const allSystemVoices = realPool.filter((v) => v.engine === 'system');
+  const bestDefaultSystem = pickBest(allSystemVoices, (v) =>
+    scoreSystemCandidate(v, 'en-us')
+  );
+
+  if (bestDefaultSystem) {
+    return {
+      voice: bestDefaultSystem,
+      localeUsed: bestDefaultSystem.languageCode,
+      matched: false,
+      missingNativeVoice: true,
+      matchTier: 'tier1-default-fallback',
+      fallbackNotice: `No native ${langDisplay} voice installed in this browser—using default voice`,
+    };
+  }
+
   const virtualTargetVoice = createTargetDefaultVoice(normalizedLocale, langDisplay);
   return {
     voice: virtualTargetVoice,
@@ -269,7 +286,7 @@ export function selectBestVoiceForLocale(
     matched: false,
     missingNativeVoice: true,
     matchTier: 'tier1-target-lang-only',
-    fallbackNotice: `No native ${langDisplay} OS voice found — open in Microsoft Edge for free Natural Indian voices, or read the translated text on screen.`,
+    fallbackNotice: `No native ${langDisplay} voice installed in this browser—using default voice`,
   };
 }
 
@@ -509,10 +526,10 @@ export function useVoices() {
       (v) => v.id === selectedVoiceId
     );
     if (!stillValid) {
-      const defaultSystem =
+      const defaultSafeVoice =
         voicesForSelectedLanguage.find((v) => v.engine === 'system') ||
-        voicesForSelectedLanguage[0];
-      if (defaultSystem) setSelectedVoiceId(defaultSystem.id);
+        voicesForSelectedLanguage.find((v) => v.engine === 'piper' && v.isCached);
+      if (defaultSafeVoice) setSelectedVoiceId(defaultSafeVoice.id);
     }
   }, [voicesForSelectedLanguage, selectedVoiceId]);
 
@@ -532,8 +549,21 @@ export function useVoices() {
         const cachedPiper = candidates.find(
           (v) => v.engine === 'piper' && v.isCached
         );
-        const preferred = cachedPiper || systemBest || candidates[0];
-        if (preferred) setSelectedVoiceId(preferred.id);
+        const preferred =
+          cachedPiper ||
+          systemBest ||
+          candidates.find((v) => v.engine === 'system');
+        if (preferred) {
+          setVirtualTargetVoice(null);
+          setSelectedVoiceId(preferred.id);
+        } else {
+          // Never auto-select an un-downloaded Piper model when switching languages
+          const defaultSys = allVoices.find((v) => v.engine === 'system');
+          if (defaultSys) {
+            setVirtualTargetVoice(null);
+            setSelectedVoiceId(defaultSys.id);
+          }
+        }
       }
     },
     [allVoices]
@@ -593,7 +623,15 @@ export function useVoices() {
               scoreSystemCandidate(a, targetLower)
           )[0];
 
-      const chosen = base || createTargetDefaultVoice(targetLangCode);
+      const defaultFallback =
+        sysVoices
+          .filter((v) => v.localService || v.rawVoice?.default)
+          .sort(
+            (a, b) =>
+              scoreSystemCandidate(b, 'en-us') - scoreSystemCandidate(a, 'en-us')
+          )[0] || sysVoices[0];
+
+      const chosen = base || defaultFallback || createTargetDefaultVoice(targetLangCode);
       if (chosen.isVirtualTargetDefault) {
         setVirtualTargetVoice(chosen);
       } else {

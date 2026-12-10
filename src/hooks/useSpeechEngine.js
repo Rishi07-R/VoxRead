@@ -43,6 +43,13 @@ function encodePcmToWavBlob(samples, sampleRate) {
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
+const PIPER_SYNTH_TIMEOUT_MS = 4000;
+const SYSTEM_START_WATCHDOG_MS = 4000;
+
+function sanitizeSpeechTextPreservingOffsets(text = '') {
+  return String(text || '').replace(/[#*`]+/g, (m) => ' '.repeat(m.length));
+}
+
 export function bindUtteranceVoiceAndLang(utterance, voiceObj, fallbackLocale = 'en-US') {
   const targetLocale = voiceObj?.languageCode || fallbackLocale || 'en-US';
   const targetBase = targetLocale.toLowerCase().replace('_', '-').split('-')[0];
@@ -210,6 +217,7 @@ export function useSpeechEngine({
   const speakDelayTimerRef = useRef(null);
   const fallbackTimerRef = useRef(null);
   const chromeKeepaliveRef = useRef(null);
+  const synthWatchdogRef = useRef(null);
   const sessionIdRef = useRef(0);
   const boundarySeenRef = useRef(false);
   const statusRef = useRef(status);
@@ -361,6 +369,10 @@ export function useSpeechEngine({
     if (chromeKeepaliveRef.current) {
       window.clearInterval(chromeKeepaliveRef.current);
       chromeKeepaliveRef.current = null;
+    }
+    if (synthWatchdogRef.current) {
+      window.clearTimeout(synthWatchdogRef.current);
+      synthWatchdogRef.current = null;
     }
   }, []);
 
@@ -559,13 +571,28 @@ export function useSpeechEngine({
   const speakViaSystemBrowser = useCallback(
     ({ speechToSpeak, activeSpans, targetIdx, voiceObj, mySession, speakNextFn }) => {
       if (!systemSpeechSupported) {
+        setIsGeneratingAudio(false);
         setStatus('idle');
         setSpeechError('Web Speech API (window.speechSynthesis) is not supported in this browser.');
         return;
       }
 
+      const cleanedSpeech = sanitizeSpeechTextPreservingOffsets(speechToSpeak);
+      if (!cleanedSpeech.trim()) {
+        setIsGeneratingAudio(false);
+        const nextIdx = findEligibleSentenceIndex(targetIdx + 1, 1);
+        if (nextIdx >= 0 && nextIdx < configRef.current.sentences.length) {
+          speakNextFn(nextIdx, 0);
+        } else {
+          setIsSystemSpeechActive(false);
+          setStatus('idle');
+          setActiveLocalWordIndex(-1);
+        }
+        return;
+      }
+
       setIsSystemSpeechActive(true);
-      const utterance = new SpeechSynthesisUtterance(speechToSpeak);
+      const utterance = new SpeechSynthesisUtterance(cleanedSpeech);
       bindUtteranceVoiceAndLang(utterance, voiceObj, configRef.current.activeLocale);
 
       utterance.rate = configRef.current.rate;
@@ -574,11 +601,19 @@ export function useSpeechEngine({
 
       utteranceRef.current = utterance;
       boundarySeenRef.current = false;
+      let started = false;
 
       const charsPerSec = 14.5 * Math.max(0.5, configRef.current.rate);
-      const estimatedDurationMs = Math.max(450, (speechToSpeak.length / charsPerSec) * 1000);
+      const estimatedDurationMs = Math.max(450, (cleanedSpeech.length / charsPerSec) * 1000);
       let activeElapsedMs = 0;
       let lastTickAt = Date.now();
+
+      const clearWatchdog = () => {
+        if (synthWatchdogRef.current) {
+          window.clearTimeout(synthWatchdogRef.current);
+          synthWatchdogRef.current = null;
+        }
+      };
 
       const startFallbackTimer = () => {
         if (fallbackTimerRef.current) {
@@ -602,7 +637,7 @@ export function useSpeechEngine({
           lastTickAt = now;
 
           const ratio = Math.min(0.98, activeElapsedMs / estimatedDurationMs);
-          const estCharIndex = Math.floor(ratio * speechToSpeak.length);
+          const estCharIndex = Math.floor(ratio * cleanedSpeech.length);
           const matchedSpan = resolveWordFromCharIndex(activeSpans, estCharIndex);
           if (matchedSpan) {
             setActiveLocalWordIndex(matchedSpan.localWordIndex);
@@ -610,70 +645,137 @@ export function useSpeechEngine({
         }, 85);
       };
 
-      utterance.onstart = () => {
-        if (sessionIdRef.current !== mySession) return;
-        startFallbackTimer();
-        if (chromeKeepaliveRef.current) {
-          window.clearInterval(chromeKeepaliveRef.current);
-        }
-        chromeKeepaliveRef.current = window.setInterval(() => {
-          if (
-            sessionIdRef.current === mySession &&
-            statusRef.current === 'playing' &&
-            window.speechSynthesis.speaking &&
-            !window.speechSynthesis.paused
-          ) {
-            window.speechSynthesis.pause();
-            window.speechSynthesis.resume();
+      const attachHandlers = (utt) => {
+        utt.onstart = () => {
+          if (sessionIdRef.current !== mySession) return;
+          started = true;
+          clearWatchdog();
+          setIsGeneratingAudio(false);
+          setStatus('playing');
+          startFallbackTimer();
+          if (chromeKeepaliveRef.current) {
+            window.clearInterval(chromeKeepaliveRef.current);
           }
-        }, 10000);
-      };
+          chromeKeepaliveRef.current = window.setInterval(() => {
+            if (
+              sessionIdRef.current === mySession &&
+              statusRef.current === 'playing' &&
+              window.speechSynthesis.speaking &&
+              !window.speechSynthesis.paused
+            ) {
+              window.speechSynthesis.pause();
+              window.speechSynthesis.resume();
+            }
+          }, 10000);
+        };
 
-      utterance.onboundary = (event) => {
-        if (sessionIdRef.current !== mySession) return;
-        if (typeof event.charIndex === 'number') {
-          boundarySeenRef.current = true;
-          const matchedSpan = resolveWordFromCharIndex(activeSpans, event.charIndex);
-          if (matchedSpan) {
-            setActiveLocalWordIndex(matchedSpan.localWordIndex);
+        utt.onboundary = (event) => {
+          if (sessionIdRef.current !== mySession) return;
+          if (!started) {
+            started = true;
+            clearWatchdog();
+            setIsGeneratingAudio(false);
+            setStatus('playing');
           }
-        }
-      };
+          if (typeof event.charIndex === 'number') {
+            boundarySeenRef.current = true;
+            const matchedSpan = resolveWordFromCharIndex(activeSpans, event.charIndex);
+            if (matchedSpan) {
+              setActiveLocalWordIndex(matchedSpan.localWordIndex);
+            }
+          }
+        };
 
-      utterance.onend = () => {
-        if (sessionIdRef.current !== mySession) return;
-        clearTimers();
+        utt.onend = () => {
+          if (sessionIdRef.current !== mySession) return;
+          clearTimers();
+          setIsGeneratingAudio(false);
 
-        const nextIdx = findEligibleSentenceIndex(targetIdx + 1, 1);
-        if (nextIdx < 0 || nextIdx >= configRef.current.sentences.length) {
+          const nextIdx = findEligibleSentenceIndex(targetIdx + 1, 1);
+          if (nextIdx < 0 || nextIdx >= configRef.current.sentences.length) {
+            setIsSystemSpeechActive(false);
+            setStatus('idle');
+            setActiveLocalWordIndex(-1);
+            return;
+          }
+
+          const delay = configRef.current.sentenceDelayMs || 0;
+          if (delay > 0) {
+            delayTimerRef.current = window.setTimeout(() => {
+              if (sessionIdRef.current !== mySession || statusRef.current !== 'playing') return;
+              speakNextFn(nextIdx, 0);
+            }, delay);
+          } else {
+            speakNextFn(nextIdx, 0);
+          }
+        };
+
+        utt.onerror = (event) => {
+          if (sessionIdRef.current !== mySession) return;
+          if (event.error === 'interrupted' || event.error === 'canceled') {
+            return;
+          }
+          clearTimers();
+          setIsGeneratingAudio(false);
           setIsSystemSpeechActive(false);
           setStatus('idle');
           setActiveLocalWordIndex(-1);
-          return;
-        }
-
-        const delay = configRef.current.sentenceDelayMs || 0;
-        if (delay > 0) {
-          delayTimerRef.current = window.setTimeout(() => {
-            if (sessionIdRef.current !== mySession || statusRef.current !== 'playing') return;
-            speakNextFn(nextIdx, 0);
-          }, delay);
-        } else {
-          speakNextFn(nextIdx, 0);
-        }
+          setSpeechError(
+            `Browser speech synthesis encountered an issue (${event.error || 'unknown error'}).`
+          );
+        };
       };
 
-      utterance.onerror = (event) => {
-        if (sessionIdRef.current !== mySession) return;
-        if (event.error === 'interrupted' || event.error === 'canceled') {
+      attachHandlers(utterance);
+
+      const triggerLocalVoiceFallback = () => {
+        if (sessionIdRef.current !== mySession || started) return;
+        window.speechSynthesis.cancel();
+        setIsGeneratingAudio(false);
+
+        const rawVoices = window.speechSynthesis.getVoices?.() || [];
+        const localFallback =
+          rawVoices.find((v) => v.localService && v.default) ||
+          rawVoices.find((v) => v.localService) ||
+          rawVoices[0] ||
+          null;
+
+        if (localFallback && localFallback !== utterance.voice) {
+          const retryUtt = new SpeechSynthesisUtterance(cleanedSpeech);
+          retryUtt.voice = localFallback;
+          retryUtt.lang = localFallback.lang || 'en-US';
+          retryUtt.rate = configRef.current.rate;
+          retryUtt.pitch = configRef.current.pitch;
+          retryUtt.volume = 1.0;
+          utteranceRef.current = retryUtt;
+          attachHandlers(retryUtt);
+
+          configRef.current.onVoiceFallback?.(
+            'Voice timed out — switched to instant default Browser/OS voice.'
+          );
+
+          speakDelayTimerRef.current = window.setTimeout(() => {
+            if (sessionIdRef.current !== mySession) return;
+            window.speechSynthesis.speak(retryUtt);
+            synthWatchdogRef.current = window.setTimeout(() => {
+              if (sessionIdRef.current !== mySession || started) return;
+              clearTimers();
+              window.speechSynthesis.cancel();
+              setIsGeneratingAudio(false);
+              setIsSystemSpeechActive(false);
+              setStatus('idle');
+              setActiveLocalWordIndex(-1);
+            }, 2500);
+          }, 50);
           return;
         }
+
         clearTimers();
         setIsSystemSpeechActive(false);
         setStatus('idle');
         setActiveLocalWordIndex(-1);
-        setSpeechError(
-          `Browser speech synthesis encountered an issue (${event.error || 'unknown error'}).`
+        configRef.current.onVoiceFallback?.(
+          'Browser speech engine did not start within 4s — playback reset.'
         );
       };
 
@@ -682,24 +784,20 @@ export function useSpeechEngine({
         if (window.speechSynthesis.paused) {
           window.speechSynthesis.resume();
         }
+        clearWatchdog();
+        synthWatchdogRef.current = window.setTimeout(
+          triggerLocalVoiceFallback,
+          SYSTEM_START_WATCHDOG_MS
+        );
         window.speechSynthesis.speak(utterance);
         startFallbackTimer();
       };
 
-      // 30ms tick between cancel() and speak() so Chromium never drops utterances
-      const needsCancel =
-        window.speechSynthesis.speaking ||
-        window.speechSynthesis.pending ||
-        window.speechSynthesis.paused;
-
-      if (needsCancel) {
-        window.speechSynthesis.cancel();
-        speakDelayTimerRef.current = window.setTimeout(dispatchSpeak, 30);
-      } else {
-        dispatchSpeak();
-      }
+      // Always cancel stale queued utterances and wait 50ms so Chromium never drops or wedges speak()
+      window.speechSynthesis.cancel();
+      speakDelayTimerRef.current = window.setTimeout(dispatchSpeak, 50);
     },
-    [clearTimers, systemSpeechSupported]
+    [clearTimers, findEligibleSentenceIndex, systemSpeechSupported]
   );
 
   const playPiperBufferFromOffset = useCallback(
@@ -852,8 +950,28 @@ export function useSpeechEngine({
       setActiveLocalWordIndex(initialWordIdx);
       cfg.onSentenceChange?.(targetIdx, cfg.sentences.length);
 
-      // Tier 2: Piper VITS WASM via dedicated Web Worker + IndexedDB
+      // Tier 2: Piper VITS WASM — strictly only when verified as cached in IndexedDB
       if (voiceObj && voiceObj.engine === 'piper') {
+        if (!voiceObj.isCached) {
+          // Never stall playback on un-downloaded Piper models; fall back immediately to Tier 1 OS voice
+          setIsGeneratingAudio(false);
+          cfg.onPiperStatusChange?.('Tier 1 · Browser Ready');
+          suppressNextVoiceRestartRef.current = true;
+          const fallbackVoice = cfg.switchToSystemFallback?.(voiceObj.languageCode) || null;
+          cfg.onVoiceFallback?.(
+            'Selected Piper voice is not downloaded yet — using instant Browser/OS voice.'
+          );
+          speakViaSystemBrowser({
+            speechToSpeak,
+            activeSpans,
+            targetIdx,
+            voiceObj: fallbackVoice,
+            mySession,
+            speakNextFn: speakSentenceAt,
+          });
+          return;
+        }
+
         setIsSystemSpeechActive(false);
         stopSystemSpeechIfActive();
 
@@ -874,22 +992,22 @@ export function useSpeechEngine({
             synthPromise = piperTtsClient.synthesize(
               voiceObj,
               speechToSpeak,
-              cfg.rate,
-              (prog) => {
-                if (sessionIdRef.current !== mySession) return;
-                cfg.onPiperStatusChange?.('Downloading voice...');
-                cfg.onPiperDownloadProgress?.({
-                  voiceId: voiceObj.id,
-                  file: prog.file || voiceObj.name,
-                  loaded: prog.loaded,
-                  total: prog.total,
-                  percent: prog.percent || 0,
-                });
-              }
+              cfg.rate
             );
           }
 
-          const result = await synthPromise;
+          const timeoutPromise = new Promise((_, reject) => {
+            synthWatchdogRef.current = window.setTimeout(() => {
+              reject(new Error('Synthesis timed out after 4s'));
+            }, PIPER_SYNTH_TIMEOUT_MS);
+          });
+
+          const result = await Promise.race([synthPromise, timeoutPromise]).finally(() => {
+            if (synthWatchdogRef.current) {
+              window.clearTimeout(synthWatchdogRef.current);
+              synthWatchdogRef.current = null;
+            }
+          });
           if (sessionIdRef.current !== mySession) return;
 
           setIsGeneratingAudio(false);
@@ -908,11 +1026,11 @@ export function useSpeechEngine({
           const audioBuffer = ctx.createBuffer(1, samples.length, result.sampleRate || 22050);
           audioBuffer.copyToChannel(samples, 0);
 
-          // Prefetch next sentence if still using Piper
+          // Prefetch next sentence if still using cached Piper
           const nextSlice = buildSentenceSlice(targetIdx + 1, 0);
           if (nextSlice) {
             const nextVoice = resolveSentenceVoice(nextSlice.targetIdx);
-            if (nextVoice && nextVoice.engine === 'piper') {
+            if (nextVoice && nextVoice.engine === 'piper' && nextVoice.isCached) {
               const nextKey = `${nextVoice.id}|${cfg.rate}|${nextSlice.targetIdx}|${nextSlice.speechToSpeak}`;
               prefetchCacheRef.current = {
                 key: nextKey,
@@ -934,6 +1052,8 @@ export function useSpeechEngine({
           return;
         } catch (err) {
           if (sessionIdRef.current !== mySession) return;
+          piperTtsClient.recycleWorker();
+          prefetchCacheRef.current = null;
           setIsGeneratingAudio(false);
           cfg.onPiperDownloadProgress?.(null);
           cfg.onPiperStatusChange?.('Tier 1 · Browser Ready');
@@ -943,7 +1063,7 @@ export function useSpeechEngine({
             const fallbackVoice = cfg.switchToSystemFallback?.(voiceObj?.languageCode) || null;
             cfg.onVoiceFallback?.(
               err?.message
-                ? `Piper WASM unavailable (${err.message}) — switched to Browser/OS voice.`
+                ? `Piper WASM fallback (${err.message}) — switched to Browser/OS voice.`
                 : 'Switched to instant Browser/OS voice.'
             );
             speakViaSystemBrowser({
@@ -1140,11 +1260,24 @@ export function useSpeechEngine({
       setSpeechError(null);
       setStatus('playing');
 
-      if (voiceObj && voiceObj.engine === 'piper') {
+      if (voiceObj && voiceObj.engine === 'piper' && voiceObj.isCached) {
         setIsSystemSpeechActive(false);
         try {
           setIsGeneratingAudio(true);
-          const result = await piperTtsClient.synthesize(voiceObj, spokenText, cfg.rate);
+          const timeoutPromise = new Promise((_, reject) => {
+            synthWatchdogRef.current = window.setTimeout(() => {
+              reject(new Error('Synthesis timed out after 4s'));
+            }, PIPER_SYNTH_TIMEOUT_MS);
+          });
+          const result = await Promise.race([
+            piperTtsClient.synthesize(voiceObj, spokenText, cfg.rate),
+            timeoutPromise,
+          ]).finally(() => {
+            if (synthWatchdogRef.current) {
+              window.clearTimeout(synthWatchdogRef.current);
+              synthWatchdogRef.current = null;
+            }
+          });
           if (sessionIdRef.current !== mySession) return;
           setIsGeneratingAudio(false);
           cfg.onPiperCacheUpdated?.();
@@ -1177,6 +1310,7 @@ export function useSpeechEngine({
           return;
         } catch (err) {
           if (sessionIdRef.current !== mySession) return;
+          piperTtsClient.recycleWorker();
           setIsGeneratingAudio(false);
           if (!systemSpeechSupported) {
             setStatus('idle');
@@ -1187,12 +1321,20 @@ export function useSpeechEngine({
       }
 
       if (!systemSpeechSupported) {
+        setIsGeneratingAudio(false);
+        setStatus('idle');
+        return;
+      }
+
+      const cleanedSnippetSpeech = sanitizeSpeechTextPreservingOffsets(spokenText);
+      if (!cleanedSnippetSpeech.trim()) {
+        setIsGeneratingAudio(false);
         setStatus('idle');
         return;
       }
 
       setIsSystemSpeechActive(true);
-      const utterance = new SpeechSynthesisUtterance(spokenText);
+      const utterance = new SpeechSynthesisUtterance(cleanedSnippetSpeech);
       const fallbackLocale =
         explicitLocale ||
         (detected.confidence >= 0.72 ? detected.locale : null) ||
@@ -1202,8 +1344,22 @@ export function useSpeechEngine({
       utterance.rate = cfg.rate;
       utterance.pitch = cfg.pitch;
       utterance.volume = 1.0;
+      utterance.onstart = () => {
+        if (sessionIdRef.current !== mySession) return;
+        if (synthWatchdogRef.current) {
+          window.clearTimeout(synthWatchdogRef.current);
+          synthWatchdogRef.current = null;
+        }
+        setIsGeneratingAudio(false);
+        setStatus('playing');
+      };
       utterance.onend = () => {
         if (sessionIdRef.current === mySession) {
+          if (synthWatchdogRef.current) {
+            window.clearTimeout(synthWatchdogRef.current);
+            synthWatchdogRef.current = null;
+          }
+          setIsGeneratingAudio(false);
           setIsSystemSpeechActive(false);
           setStatus('idle');
         }
@@ -1211,25 +1367,28 @@ export function useSpeechEngine({
       utterance.onerror = (ev) => {
         if (ev?.error === 'interrupted' || ev?.error === 'canceled') return;
         if (sessionIdRef.current === mySession) {
+          if (synthWatchdogRef.current) {
+            window.clearTimeout(synthWatchdogRef.current);
+            synthWatchdogRef.current = null;
+          }
+          setIsGeneratingAudio(false);
           setIsSystemSpeechActive(false);
           setStatus('idle');
         }
       };
 
-      const needsCancel =
-        window.speechSynthesis.speaking ||
-        window.speechSynthesis.pending ||
-        window.speechSynthesis.paused;
-      if (needsCancel) {
-        window.speechSynthesis.cancel();
-        speakDelayTimerRef.current = window.setTimeout(() => {
-          if (sessionIdRef.current === mySession) {
-            window.speechSynthesis.speak(utterance);
-          }
-        }, 30);
-      } else {
+      window.speechSynthesis.cancel();
+      speakDelayTimerRef.current = window.setTimeout(() => {
+        if (sessionIdRef.current !== mySession) return;
+        synthWatchdogRef.current = window.setTimeout(() => {
+          if (sessionIdRef.current !== mySession) return;
+          window.speechSynthesis.cancel();
+          setIsGeneratingAudio(false);
+          setIsSystemSpeechActive(false);
+          setStatus('idle');
+        }, SYSTEM_START_WATCHDOG_MS);
         window.speechSynthesis.speak(utterance);
-      }
+      }, 50);
     },
     [
       clearTimers,
@@ -1283,7 +1442,9 @@ export function useSpeechEngine({
         }
 
         const sentence = sumSentences[idx];
-        const spokenRaw = (sentence.text || '').replace(/^[-*•]\s+/, '').trim();
+        const spokenRaw = sanitizeSpeechTextPreservingOffsets(sentence.text || '')
+          .replace(/^[-*•]\s+/, '')
+          .trim();
         const wordTokens = (sentence.tokens || []).filter((t) => t.type !== 'space');
         const firstWordIdx = wordTokens.length > 0 ? wordTokens[0].localWordIndex : -1;
 
@@ -1303,7 +1464,20 @@ export function useSpeechEngine({
           setIsSystemSpeechActive(false);
           try {
             setIsGeneratingAudio(true);
-            const res = await piperTtsClient.synthesize(voiceObj, spokenRaw, cfg.rate);
+            const timeoutPromise = new Promise((_, reject) => {
+              synthWatchdogRef.current = window.setTimeout(() => {
+                reject(new Error('Synthesis timed out after 4s'));
+              }, PIPER_SYNTH_TIMEOUT_MS);
+            });
+            const res = await Promise.race([
+              piperTtsClient.synthesize(voiceObj, spokenRaw, cfg.rate),
+              timeoutPromise,
+            ]).finally(() => {
+              if (synthWatchdogRef.current) {
+                window.clearTimeout(synthWatchdogRef.current);
+                synthWatchdogRef.current = null;
+              }
+            });
             if (sessionIdRef.current !== mySession) return;
             setIsGeneratingAudio(false);
 
@@ -1353,6 +1527,7 @@ export function useSpeechEngine({
             }
           } catch {
             if (sessionIdRef.current !== mySession) return;
+            piperTtsClient.recycleWorker();
             setIsGeneratingAudio(false);
           }
         }
@@ -1405,8 +1580,22 @@ export function useSpeechEngine({
           }
         };
 
+        utterance.onstart = () => {
+          if (sessionIdRef.current !== mySession) return;
+          if (synthWatchdogRef.current) {
+            window.clearTimeout(synthWatchdogRef.current);
+            synthWatchdogRef.current = null;
+          }
+          setIsGeneratingAudio(false);
+          setStatus('playing');
+        };
+
         utterance.onend = () => {
           if (sessionIdRef.current !== mySession) return;
+          if (synthWatchdogRef.current) {
+            window.clearTimeout(synthWatchdogRef.current);
+            synthWatchdogRef.current = null;
+          }
           if (fallbackTimerRef.current) {
             window.clearInterval(fallbackTimerRef.current);
             fallbackTimerRef.current = null;
@@ -1421,6 +1610,11 @@ export function useSpeechEngine({
         utterance.onerror = (ev) => {
           if (ev?.error === 'interrupted' || ev?.error === 'canceled') return;
           if (sessionIdRef.current === mySession) {
+            if (synthWatchdogRef.current) {
+              window.clearTimeout(synthWatchdogRef.current);
+              synthWatchdogRef.current = null;
+            }
+            setIsGeneratingAudio(false);
             setIsSystemSpeechActive(false);
             setStatus('idle');
             summaryHighlightCbRef.current?.({ isPlaying: false, sentenceIdx: -1, wordIdx: -1 });
@@ -1428,21 +1622,18 @@ export function useSpeechEngine({
           }
         };
 
-        const needsCancel =
-          window.speechSynthesis.speaking ||
-          window.speechSynthesis.pending ||
-          window.speechSynthesis.paused;
-
-        if (needsCancel) {
-          window.speechSynthesis.cancel();
-          speakDelayTimerRef.current = window.setTimeout(() => {
-            if (sessionIdRef.current === mySession) {
-              window.speechSynthesis.speak(utterance);
-            }
-          }, 30);
-        } else {
+        window.speechSynthesis.cancel();
+        speakDelayTimerRef.current = window.setTimeout(() => {
+          if (sessionIdRef.current !== mySession) return;
+          synthWatchdogRef.current = window.setTimeout(() => {
+            if (sessionIdRef.current !== mySession) return;
+            window.speechSynthesis.cancel();
+            setIsGeneratingAudio(false);
+            setIsSystemSpeechActive(false);
+            setStatus('idle');
+          }, SYSTEM_START_WATCHDOG_MS);
           window.speechSynthesis.speak(utterance);
-        }
+        }, 50);
       };
 
       speakSumSentenceAt(0);

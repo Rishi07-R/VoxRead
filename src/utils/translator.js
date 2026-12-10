@@ -123,35 +123,60 @@ function parseStructuredLines(text) {
   });
 }
 
+async function withTimeout(promise, ms, onTimeout) {
+  let timer = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          onTimeout?.();
+          reject(new Error(`Operation timed out after ${ms}ms`));
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function tryCreateBrowserTranslator(sourceLang, targetLang, signal, onDownloadProgress) {
   if (typeof self === 'undefined' || sourceLang === 'auto' || sourceLang === targetLang) {
     return null;
   }
 
   // Modern Chrome 138+ / Edge 148+ Translator API (`self.Translator`)
+  // Only use built-in AI Translator when the pack is already 'available' (with 2.5s guard);
+  // never stall waiting for multi-hundred-MB on-device model downloads.
   if ('Translator' in self && typeof self.Translator?.availability === 'function') {
     try {
-      const availability = await self.Translator.availability({
-        sourceLanguage: sourceLang,
-        targetLanguage: targetLang,
-      });
-      if (availability === 'available' || availability === 'downloadable' || availability === 'downloading') {
-        const instance = await self.Translator.create({
+      const availability = await withTimeout(
+        self.Translator.availability({
           sourceLanguage: sourceLang,
           targetLanguage: targetLang,
-          signal,
-          monitor(m) {
-            m?.addEventListener?.('downloadprogress', (e) => {
-              if (e && typeof e.loaded === 'number') {
-                onDownloadProgress?.(Math.round(e.loaded * 100));
-              }
-            });
-          },
-        });
+        }),
+        1500
+      );
+      if (availability === 'available') {
+        const instance = await withTimeout(
+          self.Translator.create({
+            sourceLanguage: sourceLang,
+            targetLanguage: targetLang,
+            signal,
+            monitor(m) {
+              m?.addEventListener?.('downloadprogress', (e) => {
+                if (e && typeof e.loaded === 'number') {
+                  onDownloadProgress?.(Math.round(e.loaded * 100));
+                }
+              });
+            },
+          }),
+          2500
+        );
         return {
           engineUsed: 'browser-ai',
           engineLabel: 'Built-in Browser AI Translator',
-          translate: (chunk) => instance.translate(chunk),
+          translate: (chunk) => withTimeout(instance.translate(chunk), 4000),
           destroy: () => instance.destroy?.(),
         };
       }
@@ -163,19 +188,25 @@ async function tryCreateBrowserTranslator(sourceLang, targetLang, signal, onDown
   // Legacy experimental window.translation / self.translation API
   if (typeof self.translation?.canTranslate === 'function' && typeof self.translation?.createTranslator === 'function') {
     try {
-      const status = await self.translation.canTranslate({
-        sourceLanguage: sourceLang,
-        targetLanguage: targetLang,
-      });
-      if (status === 'readily' || status === 'after-download') {
-        const instance = await self.translation.createTranslator({
+      const status = await withTimeout(
+        self.translation.canTranslate({
           sourceLanguage: sourceLang,
           targetLanguage: targetLang,
-        });
+        }),
+        1500
+      );
+      if (status === 'readily') {
+        const instance = await withTimeout(
+          self.translation.createTranslator({
+            sourceLanguage: sourceLang,
+            targetLanguage: targetLang,
+          }),
+          2500
+        );
         return {
           engineUsed: 'browser-ai',
           engineLabel: 'Built-in Browser AI Translator',
-          translate: (chunk) => instance.translate(chunk),
+          translate: (chunk) => withTimeout(instance.translate(chunk), 4000),
           destroy: () => instance.destroy?.(),
         };
       }
@@ -195,7 +226,28 @@ async function translateChunkViaGtx(chunk, sourceLang, targetLang, signal) {
     `&tl=${encodeURIComponent(targetLang)}` +
     `&dt=t&q=${encodeURIComponent(chunk)}`;
 
-  const res = await fetch(url, { signal });
+  const timeoutController = new AbortController();
+  const forwardAbort = () => timeoutController.abort();
+  signal?.addEventListener('abort', forwardAbort, { once: true });
+  const timeoutId = setTimeout(() => timeoutController.abort(), 8000);
+
+  let res;
+  try {
+    res = await fetch(url, { signal: timeoutController.signal });
+  } catch (err) {
+    if (signal?.aborted) {
+      throw new DOMException('Translation cancelled.', 'AbortError');
+    }
+    throw new Error(
+      err?.name === 'AbortError'
+        ? 'Translation request timed out. Please try again.'
+        : err?.message || 'Unable to reach translation endpoint.'
+    );
+  } finally {
+    clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', forwardAbort);
+  }
+
   if (!res.ok) {
     throw new Error(`Translation service returned HTTP ${res.status}.`);
   }
